@@ -503,6 +503,8 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
       "사용법: mks <id> sweep <진폭deg> <주기s> [--mode pos|speed] [--cycles N] [--rate Hz]\n"
       "                       [--rpm 최대rpm|auto] [--vmax deg/s] [--acc 0-255] [--kp 1/s] [--csv 파일]\n"
       "  --rpm auto: ros2_control 드라이버와 같은 방식으로 매 주기 속도 제한 계산\n"
+      "  speed 모드: 시작 전 +2 rpm 0.3 s로 방향 자동 판정(--speed_sign ±1로 지정 가능), 기본 상한 vmax/6 rpm\n"
+      "  보호: |목표-측정| > max(2x진폭, 20 deg) 이면 즉시 정지\n"
       "              (목표 속도 x1.5, 하한 vmax x0.2, + 위치 오차 x2/s, 상한 vmax)\n");
     return 1;
   }
@@ -513,9 +515,12 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
   const double rate = a.num("rate", 100);
   const bool auto_rpm = a.str("rpm", "") == "auto";
   const double vmax_deg_s = a.num("vmax", 60.0);
-  const uint16_t max_rpm = auto_rpm ?
+  const bool rpm_from_vmax = auto_rpm || (mode == "speed" && !a.has("rpm"));
+  const uint16_t max_rpm = rpm_from_vmax ?
     static_cast<uint16_t>(std::max(1.0, std::ceil(vmax_deg_s / 6.0))) :
     static_cast<uint16_t>(a.num("rpm", 300));
+  // 폭주 보호: 목표-측정 오차가 이 값을 넘으면 즉시 정지
+  const double abort_err = std::max(2.0 * std::fabs(amp), 20.0);
   // 드라이버(MksActuator)와 같은 속도 제한 계산용 설정 (모터축 기준, ratio 1)
   JointConfig speed_cfg;
   speed_cfg.max_velocity = conv::deg2rad(vmax_deg_s);
@@ -527,7 +532,33 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
     std::fprintf(stderr, "MKS id=%u 엔코더 응답 없음\n", id);
     return 1;
   }
-  const double p0 = mks::countsToDeg(*c0);
+  double p0 = mks::countsToDeg(*c0);
+
+  // 속도 명령(0xF6) 방향과 엔코더 방향 관계 확인 (실측 J1: +rpm → 엔코더 감소 → 그대로면 폭주)
+  int speed_sign = 1;
+  if (mode == "speed") {
+    if (a.has("speed_sign")) {
+      speed_sign = a.num("speed_sign", 1) < 0 ? -1 : 1;
+    } else {
+      mksTransact(bus, mks::makeEnable(id, true), milliseconds(200));
+      sendFrame(bus, mks::makeSpeed(id, 2, 0));
+      std::this_thread::sleep_for(milliseconds(300));
+      sendFrame(bus, mks::makeSpeed(id, 0, 0));
+      std::this_thread::sleep_for(milliseconds(150));
+      auto c1 = mksReadEncoder(bus, id, milliseconds(100));
+      if (!c1) {std::fprintf(stderr, "방향 확인 실패: 엔코더 응답 없음\n"); return 1;}
+      const double moved = mks::countsToDeg(*c1 - *c0);
+      if (std::fabs(moved) < 0.5) {
+        std::fprintf(stderr, "방향 확인 실패: +2 rpm 0.3 s 동안 %.2f deg만 이동 (enable/전류 확인)\n", moved);
+        return 1;
+      }
+      speed_sign = moved > 0 ? 1 : -1;
+      std::printf("속도 방향 확인: +2 rpm → 엔코더 %+.2f deg → speed_sign %+d\n", moved, speed_sign);
+      c0 = mksReadEncoder(bus, id, milliseconds(100));
+      if (!c0) {return 1;}
+      p0 = mks::countsToDeg(*c0);
+    }
+  }
   std::printf("모드=%s%s 시작 %.2f deg, 진폭 ±%.1f deg, 주기 %.2f s, %g Hz\n",
     mode.c_str(), auto_rpm ? " (rpm auto)" : "", p0, amp, period, rate);
 
@@ -568,7 +599,7 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
       const double v = v_ff + kp * err;           // deg/s
       cmd_rpm = static_cast<int>(std::lround(v / 6.0));  // 1 rpm = 6 deg/s (분해능 한계)
       cmd_rpm = std::clamp(cmd_rpm, -static_cast<int>(max_rpm), static_cast<int>(max_rpm));
-      sendFrame(bus, mks::makeSpeed(id, cmd_rpm, acc));
+      sendFrame(bus, mks::makeSpeed(id, speed_sign * cmd_rpm, acc));
     } else {
       uint16_t rpm_now = max_rpm;
       if (auto_rpm) {
@@ -589,6 +620,18 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
         return false;
       });
 
+    if (meas && std::fabs(target - *meas) > abort_err) {
+      if (mode == "speed") {
+        sendFrame(bus, mks::makeSpeed(id, 0, 0));
+        sendFrame(bus, mks::makeEmergencyStop(id));
+      } else {
+        sendFrame(bus, mks::makePosAbsAxis(id, max_rpm, acc,
+          static_cast<int32_t>(std::lround(mks::degToCounts(*meas)))));
+      }
+      std::fprintf(stderr, "⛔ 폭주 보호: |목표-측정| %.1f deg > %.1f deg → 정지 후 중단 (t=%.2f s)\n",
+        std::fabs(target - *meas), abort_err, t);
+      return 3;
+    }
     if (meas) {
       max_err = std::max(max_err, std::fabs(target - *meas));
       log_t.push_back(t);
