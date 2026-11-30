@@ -23,6 +23,9 @@
       <param name="min_position">${radians(j['lower_deg'])}</param>
       <param name="max_position">${radians(j['upper_deg'])}</param>
       <param name="max_velocity">${radians(j['max_velocity_deg_s'])}</param>
+      <xacro:if value="${j.get('command_lookahead_s') is not None}">
+        <param name="command_lookahead">${j['command_lookahead_s']}</param>
+      </xacro:if>
       <xacro:if value="${j['type'] == 'ak_servo'}">
         <param name="ak_pole_pairs">${j['ak_pole_pairs']}</param>
         <param name="ak_internal_ratio">${j['ak_internal_ratio']}</param>

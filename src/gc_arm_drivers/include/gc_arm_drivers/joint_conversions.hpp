@@ -64,6 +64,13 @@ inline double jointSpeedLimit(const JointConfig & c, double v_cmd, double pos_er
   return std::min(base + c.catchup_gain * std::fabs(pos_error), c.max_velocity);
 }
 
+/// 명령 앞당김 적용 후 가동범위 클램프. 속도 명령이 없으면(NaN) 앞당기지 않음
+inline double leadPosition(const JointConfig & c, double q, double v_cmd)
+{
+  const double lead = (std::isnan(v_cmd) || c.command_lookahead <= 0.0) ? 0.0 : v_cmd * c.command_lookahead;
+  return std::clamp(q + lead, c.min_position, c.max_position);
+}
+
 inline double clampPosition(const JointConfig & c, double q)
 {
   return std::clamp(q, c.min_position, c.max_position);

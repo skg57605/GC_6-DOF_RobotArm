@@ -36,7 +36,7 @@ void MockActuator::setPosition(double q)
 // ------------------------------------------------------------------ AK Servo
 void AkServoActuator::commandFrames(double position, double velocity, std::vector<CanFrame> & out)
 {
-  const double q = conv::clampPosition(config_, position);
+  const double q = conv::leadPosition(config_, position, velocity);
   double turn_offset = 0.0;
   double measured = 0.0;
   {
@@ -142,7 +142,7 @@ void MksActuator::pollFrames(std::vector<CanFrame> & out)
 
 void MksActuator::commandFrames(double position, double velocity, std::vector<CanFrame> & out)
 {
-  const double q = conv::clampPosition(config_, position);
+  const double q = conv::leadPosition(config_, position, velocity);
   const double counts = conv::mksRadToCounts(conv::jointToActuator(config_, q));
   const double speed_joint = conv::jointSpeedLimit(config_, velocity, q - state().position);
   const double rpm = conv::radSToRpm(speed_joint * config_.ratio);

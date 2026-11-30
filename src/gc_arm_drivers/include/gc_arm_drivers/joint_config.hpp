@@ -35,6 +35,9 @@ struct JointConfig
   double velocity_margin{1.5};   ///< 속도 명령 대비 모터 속도 제한 배율
   double min_velocity_fraction{0.2};  ///< 속도 제한 하한 = max_velocity × 이 값
   double catchup_gain{2.0};      ///< [1/s] 위치 오차 비례 속도 제한 증가분
+  /// [s] 명령 앞당김: 보내는 목표 = 위치 명령 + 속도 명령 × lookahead.
+  /// 모터의 추종 지연을 상쇄 (gc_motor_cli sweep의 '지연' 값 참고). 0 = 사용 안 함
+  double command_lookahead{0.0};
 
   // CubeMars AK
   double ak_pole_pairs{14.0};       ///< 극쌍수 (상위 프로그램/데이터시트로 확인)
@@ -63,7 +66,7 @@ struct JointConfig
 /// 문자열 파라미터 맵(URDF <param>)에서 설정 생성. 잘못된 값이면 std::invalid_argument
 ///
 /// 키: type(mock|ak_servo|mks), can_id, ratio, direction, offset, min_position, max_position,
-///     max_velocity, velocity_margin, min_velocity_fraction, catchup_gain,
+///     max_velocity, velocity_margin, min_velocity_fraction, catchup_gain, command_lookahead,
 ///     ak_pole_pairs, ak_internal_ratio, ak_accel, ak_torque_constant, startup_reference,
 ///     mks_max_rpm, mks_acc, mks_encoder_sign, velocity_filter, feedback_timeout, max_temperature
 JointConfig parseJointConfig(const std::string & name, const std::map<std::string, std::string> & params);

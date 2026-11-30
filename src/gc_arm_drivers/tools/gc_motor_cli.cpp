@@ -254,7 +254,7 @@ void printTracking(const std::vector<double> & t, const std::vector<double> & tg
 int akSweep(SocketCan & bus, uint8_t id, const Args & a)
 {
   if (a.pos.size() < 5) {
-    std::fprintf(stderr, "사용법: ak <id> sweep <진폭deg> <주기s> [--cycles N] [--rate Hz] [--spd erpm] [--acc erpm/s2] [--csv 파일]\n");
+    std::fprintf(stderr, "사용법: ak <id> sweep <진폭deg> <주기s> [--cycles N] [--rate Hz] [--spd erpm] [--acc erpm/s2] [--lookahead s] [--csv 파일]\n");
     return 1;
   }
   const double amp = std::stod(a.pos[3]);
@@ -263,6 +263,7 @@ int akSweep(SocketCan & bus, uint8_t id, const Args & a)
   const double rate = a.num("rate", 100);
   const double spd = a.num("spd", 10000);
   const double acc = a.num("acc", 30000);
+  const double lookahead = a.num("lookahead", 0.0);  // [s] 송신 목표를 이만큼 앞당김 (분석은 원래 목표 기준)
 
   auto fb0 = waitAkFeedback(bus, id, milliseconds(1000));
   if (!fb0) {
@@ -289,7 +290,8 @@ int akSweep(SocketCan & bus, uint8_t id, const Args & a)
     const double t = secondsSince(t0);
     if (t > cycles * period) {break;}
     const double target = p0 + amp * std::sin(2.0 * kPi * t / period);
-    sendFrame(bus, ak::servo::makePositionSpeed(id, target, spd, acc));
+    const double target_cmd = p0 + amp * std::sin(2.0 * kPi * (t + lookahead) / period);
+    sendFrame(bus, ak::servo::makePositionSpeed(id, target_cmd, spd, acc));
     next += dt;
     receiveUntil(bus, next, [&](const CanFrame & f) {
         auto fb = ak::servo::parseFeedback(f);
@@ -505,7 +507,7 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
   if (a.pos.size() < 5) {
     std::fprintf(stderr,
       "사용법: mks <id> sweep <진폭deg> <주기s> [--mode pos|speed] [--cycles N] [--rate Hz]\n"
-      "                       [--rpm 최대rpm|auto] [--vmax deg/s] [--acc 0-255] [--kp 1/s] [--csv 파일]\n"
+      "                       [--rpm 최대rpm|auto] [--vmax deg/s] [--acc 0-255] [--kp 1/s] [--lookahead s] [--csv 파일]\n"
       "  --rpm auto: ros2_control 드라이버와 같은 방식으로 매 주기 속도 제한 계산\n"
       "  speed 모드: 시작 전 +2 rpm 0.3 s로 방향 자동 판정(--speed_sign ±1로 지정 가능), 기본 상한 vmax/6 rpm\n"
       "  보호: |목표-측정| > max(2x진폭, 20 deg) 이면 즉시 정지\n"
@@ -529,7 +531,8 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
   JointConfig speed_cfg;
   speed_cfg.max_velocity = conv::deg2rad(vmax_deg_s);
   const uint8_t acc = static_cast<uint8_t>(a.num("acc", 0));
-  const double kp = a.num("kp", 5.0);  // speed 모드 외부 위치루프 게인 [1/s]
+  const double kp = a.num("kp", 5.0);
+  const double lookahead = a.num("lookahead", 0.0);  // [s] pos 모드 송신 목표 앞당김  // speed 모드 외부 위치루프 게인 [1/s]
 
   auto c0 = mksReadEncoder(bus, id, milliseconds(100));
   if (!c0) {
@@ -612,8 +615,9 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
         rpm_now = static_cast<uint16_t>(std::clamp(std::lround(conv::radSToRpm(lim)), 1L, static_cast<long>(max_rpm)));
         cmd_rpm = rpm_now;
       }
+      const double target_cmd = target + v_ff * lookahead;
       sendFrame(bus, mks::makePosAbsAxis(id, rpm_now, acc,
-        static_cast<int32_t>(std::lround(mks::degToCounts(target)))));
+        static_cast<int32_t>(std::lround(mks::degToCounts(target_cmd)))));
       sendFrame(bus, mks::makeReadEncoderAddition(id));
     }
 
@@ -1093,7 +1097,7 @@ void printUsage()
   ak <id> current <A> | brake <A>           전류 / 브레이크 전류
   ak <id> release                           전류 0 (토크 해제 — 중력 부하 주의!)
   ak <id> origin [temp|default|perm --yes]  원점 설정
-  ak <id> sweep <amp_deg> <period_s> [--cycles 3] [--rate 100] [--spd] [--acc] [--csv f]
+  ak <id> sweep <amp_deg> <period_s> [--cycles 3] [--rate 100] [--spd] [--acc] [--lookahead s] [--csv f]
 
   mks <id> read                             엔코더/속도/상태/보호 조회 + 응답시간
   mks <id> enable | disable

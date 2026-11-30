@@ -218,3 +218,27 @@ TEST(MksActuator, SkipsUnchangedTargetUntilResendPeriod)
   a.commandFrames(0.6, 0.0, out);
   EXPECT_EQ(out.size(), 1u);
 }
+
+TEST(Conversions, CommandLookahead)
+{
+  auto c = j2Config();  // 범위 무한
+  EXPECT_DOUBLE_EQ(conv::leadPosition(c, 0.5, 1.0), 0.5);  // 기본 0 → 앞당김 없음
+  c.command_lookahead = 0.05;
+  EXPECT_DOUBLE_EQ(conv::leadPosition(c, 0.5, 1.0), 0.55);
+  EXPECT_DOUBLE_EQ(conv::leadPosition(c, 0.5, -2.0), 0.4);
+  EXPECT_DOUBLE_EQ(conv::leadPosition(c, 0.5, std::nan("")), 0.5);  // 속도 명령 없음
+  c.max_position = 0.52;
+  EXPECT_DOUBLE_EQ(conv::leadPosition(c, 0.5, 1.0), 0.52);  // 앞당긴 뒤에도 범위 클램프
+  EXPECT_THROW(parseJointConfig("j", {{"command_lookahead", "1.0"}}), std::invalid_argument);
+}
+
+TEST(AkActuator, LookaheadShiftsCommandedPosition)
+{
+  auto cfg = j2Config();  // ratio 4, direction -1, offset 0.1
+  cfg.command_lookahead = 0.1;
+  AkServoActuator a(cfg);
+  std::vector<CanFrame> out;
+  a.commandFrames(0.6, 0.5, out);  // 0.6 + 0.5 × 0.1 = 0.65 rad 관절
+  const int32_t pos = static_cast<int32_t>(bytes::getBe32(&out[0].data[0]));
+  EXPECT_NEAR(pos / 10000.0, conv::rad2deg(conv::jointToActuator(cfg, 0.65)), 1e-3);
+}
