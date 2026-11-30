@@ -111,6 +111,9 @@ private:
 };
 
 /// MKS SERVO42D/57D. 명령 = 0xF5 절대위치(축 좌표), 상태 = 0x31 폴링 + 위치 미분 속도
+///
+/// MKS는 명령이 끊겨도 마지막 목표를 유지하므로, 목표(축 좌표)가 바뀌지 않으면 0xF5를 다시
+/// 보내지 않는다(버스 트래픽·상태 응답 감소). 혹시 모를 프레임 손실에 대비해 kResendPeriod마다 재송신.
 class MksActuator : public Actuator
 {
 public:
@@ -120,9 +123,13 @@ public:
   void commandFrames(double position, double velocity, std::vector<CanFrame> & out) override;
   bool handleFrame(const CanFrame & frame, SteadyClock::time_point now) override;
 
+  static constexpr std::chrono::milliseconds kResendPeriod{500};
+
 private:
   std::optional<SteadyClock::time_point> last_stamp_;
   double last_position_{0.0};
+  std::optional<int32_t> last_sent_axis_;
+  SteadyClock::time_point last_sent_time_{};
 };
 
 std::unique_ptr<Actuator> makeActuator(const JointConfig & config);

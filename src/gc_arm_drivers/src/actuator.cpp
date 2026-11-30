@@ -132,6 +132,7 @@ double AkServoActuator::turnOffsetDeg() const
 void MksActuator::activateFrames(std::vector<CanFrame> & out)
 {
   out.push_back(mks::makeEnable(config_.can_id, true));
+  last_sent_axis_.reset();  // 활성화 후 첫 명령은 반드시 송신
 }
 
 void MksActuator::pollFrames(std::vector<CanFrame> & out)
@@ -147,8 +148,14 @@ void MksActuator::commandFrames(double position, double velocity, std::vector<Ca
   const double rpm = conv::radSToRpm(speed_joint * config_.ratio);
   const uint16_t rpm_cmd = static_cast<uint16_t>(
     std::clamp(std::lround(rpm), 1L, static_cast<long>(config_.mks_max_rpm)));
-  out.push_back(mks::makePosAbsAxis(
-      config_.can_id, rpm_cmd, config_.mks_acc, static_cast<int32_t>(std::lround(counts))));
+  const int32_t axis = static_cast<int32_t>(std::lround(counts));
+  const auto now = SteadyClock::now();
+  if (last_sent_axis_ && *last_sent_axis_ == axis && now - last_sent_time_ < kResendPeriod) {
+    return;  // 목표 불변 → 재송신 생략
+  }
+  out.push_back(mks::makePosAbsAxis(config_.can_id, rpm_cmd, config_.mks_acc, axis));
+  last_sent_axis_ = axis;
+  last_sent_time_ = now;
 }
 
 bool MksActuator::handleFrame(const CanFrame & frame, SteadyClock::time_point now)

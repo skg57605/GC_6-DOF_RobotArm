@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <thread>
 
 #include "gc_arm_drivers/actuator.hpp"
 #include "gc_arm_drivers/ak_servo_protocol.hpp"
@@ -193,4 +194,27 @@ TEST(TrackingAnalysis, PureDelayLeavesNoResidual)
   auto r = gc_arm::analysis::analyzeTracking(t, tgt, meas);
   EXPECT_NEAR(r.delay_s, 0.05, 0.003);
   EXPECT_LT(r.rms_after_delay, 0.01);
+}
+
+TEST(MksActuator, SkipsUnchangedTargetUntilResendPeriod)
+{
+  auto cfg = j4Config();
+  MksActuator a(cfg);
+  std::vector<CanFrame> out;
+  a.commandFrames(0.5, 0.0, out);
+  EXPECT_EQ(out.size(), 1u);
+  out.clear();
+  a.commandFrames(0.5, 0.0, out);  // 같은 목표 → 생략
+  EXPECT_TRUE(out.empty());
+  a.commandFrames(0.6, 0.0, out);  // 목표 변경 → 송신
+  EXPECT_EQ(out.size(), 1u);
+  out.clear();
+  std::this_thread::sleep_for(MksActuator::kResendPeriod + std::chrono::milliseconds(20));
+  a.commandFrames(0.6, 0.0, out);  // 재송신 주기 경과 → 송신
+  EXPECT_EQ(out.size(), 1u);
+  out.clear();
+  std::vector<CanFrame> act;
+  a.activateFrames(act);  // 재활성화 후 첫 명령은 송신
+  a.commandFrames(0.6, 0.0, out);
+  EXPECT_EQ(out.size(), 1u);
 }
