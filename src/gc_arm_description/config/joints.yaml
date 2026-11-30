@@ -22,6 +22,9 @@
 #   운용 규칙: 종료 전 시작/종료 자세로 이동 → 전원 차단, 전원 투입도 그 자세에서.
 #   현재 값은 ready 기준 임시값 — ready와 비슷한 안정 자세(park)로 확정 예정 (허용 범위 안이면 그대로 동작)
 
+# MKS 확인 결과: 위치 명령(0xF4/0xF5)과 엔코더(0x31) 부호가 반대일 수 있음(J4 실측) → mks_encoder_sign 필수.
+#   부호가 틀리면 활성화 직후 모터가 거울 위치로 이동함. 각 MKS마다 gc_motor_cli mks <id> signcheck로 확인.
+
 hardware:
   can_interface: can0          # 'sim' = 시뮬레이션 버스 (실제 프로토콜 경로를 하드웨어 없이 시험)
   activate_timeout_ms: 1000
@@ -47,6 +50,7 @@ joints:
     effort_nm: 2.0
     mks_max_rpm: 600
     mks_acc: 0
+    mks_encoder_sign: null        # TODO gc_motor_cli mks 1 signcheck — 확인 전에는 enabled: true 불가
 
   joint2:                      # 어깨 — AK45-36 + 외부 4:1
     enabled: false
@@ -95,6 +99,7 @@ joints:
     effort_nm: 5.0
     mks_max_rpm: 600
     mks_acc: 0
+    mks_encoder_sign: -1          # 실측: 0xF4 +20° → 엔코더 -20°, 0xF5 -10° → 엔코더 +9.9°
 
   joint5:                      # 손목 굽힘 — AK45-10 + 외부 18/7
     enabled: false
@@ -126,3 +131,4 @@ joints:
     effort_nm: 0.4
     mks_max_rpm: 600
     mks_acc: 0
+    mks_encoder_sign: null        # TODO gc_motor_cli mks 3 signcheck — 확인 전에는 enabled: true 불가

@@ -88,6 +88,12 @@ int64_t SimulatedBus::mksCounts(uint16_t id) const
   return it == mks_.end() ? 0 : static_cast<int64_t>(std::llround(it->second.counts));
 }
 
+void SimulatedBus::setMksEncoderInverted(uint16_t id, bool inverted)
+{
+  std::lock_guard<std::mutex> lk(mutex_);
+  mks_[id].encoder_inverted = inverted;
+}
+
 bool SimulatedBus::mksEnabled(uint16_t id) const
 {
   std::lock_guard<std::mutex> lk(mutex_);
@@ -214,7 +220,7 @@ void SimulatedBus::handle(const CanFrame & f)
   const uint8_t cmd = f.data[0];
   switch (static_cast<mks::Cmd>(cmd)) {
     case mks::Cmd::ReadEncoderAddition: {
-        const int64_t c = static_cast<int64_t>(std::llround(m.counts));
+        const int64_t c = (m.encoder_inverted ? -1 : 1) * static_cast<int64_t>(std::llround(m.counts));
         uint8_t b[6];
         for (int i = 0; i < 6; ++i) {b[i] = static_cast<uint8_t>(c >> (8 * (5 - i)));}
         pushMksReply(id, {cmd, b[0], b[1], b[2], b[3], b[4], b[5]});

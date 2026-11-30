@@ -98,6 +98,14 @@ CallbackReturn GcArmSystem::initFromInfo()
       }
     }
 
+    // MKS는 명령/엔코더 부호가 반대일 수 있음 → 부호를 명시적으로 확인한 관절만 기동
+    if (configs_[i].type == gc_arm::ActuatorType::Mks && !joint.parameters.count("mks_encoder_sign")) {
+      RCLCPP_FATAL(
+        logger_, "%s: mks_encoder_sign 미설정 → 'gc_motor_cli mks %u signcheck'로 확인 후 joints.yaml에 입력",
+        joint.name.c_str(), configs_[i].can_id);
+      return CallbackReturn::ERROR;
+    }
+
     // AK는 전원 재투입 시 출력축 한 바퀴 내 위치만 유지 → 관절 범위가 한 바퀴를 넘으면 기준 자세 필수
     const auto & c = configs_[i];
     if (c.type == gc_arm::ActuatorType::AkServo && !c.startup_reference) {

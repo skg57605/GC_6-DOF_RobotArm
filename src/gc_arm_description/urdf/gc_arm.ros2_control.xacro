@@ -35,6 +35,9 @@
       <xacro:if value="${j['type'] == 'mks'}">
         <param name="mks_max_rpm">${j['mks_max_rpm']}</param>
         <param name="mks_acc">${j['mks_acc']}</param>
+        <xacro:if value="${j.get('mks_encoder_sign') is not None}">
+          <param name="mks_encoder_sign">${j['mks_encoder_sign']}</param>
+        </xacro:if>
       </xacro:if>
     </joint>
   </xacro:macro>

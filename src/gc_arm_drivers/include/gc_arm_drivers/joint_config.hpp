@@ -50,6 +50,9 @@ struct JointConfig
   // MKS
   uint16_t mks_max_rpm{1000};  ///< 모터축 최대 rpm (≤ 3000)
   uint8_t mks_acc{0};          ///< 0xF5 가속도 파라미터 (0 = 가감속 없음)
+  /// 엔코더(0x31) 부호를 위치 명령(0xF4/0xF5) 좌표에 맞추는 계수 (+1 / -1).
+  /// 실측: 드라이버 Dir 설정에 따라 명령과 엔코더 부호가 반대일 수 있음 → gc_motor_cli mks <id> signcheck
+  int mks_encoder_sign{1};
   double velocity_filter{0.3}; ///< 위치 미분 속도 1차 저역통과 계수 (0~1)
 
   // 안전
@@ -62,7 +65,7 @@ struct JointConfig
 /// 키: type(mock|ak_servo|mks), can_id, ratio, direction, offset, min_position, max_position,
 ///     max_velocity, velocity_margin, min_velocity_fraction, catchup_gain,
 ///     ak_pole_pairs, ak_internal_ratio, ak_accel, ak_torque_constant, startup_reference,
-///     mks_max_rpm, mks_acc, velocity_filter, feedback_timeout, max_temperature
+///     mks_max_rpm, mks_acc, mks_encoder_sign, velocity_filter, feedback_timeout, max_temperature
 JointConfig parseJointConfig(const std::string & name, const std::map<std::string, std::string> & params);
 
 const char * toString(ActuatorType type);

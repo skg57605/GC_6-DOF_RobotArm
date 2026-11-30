@@ -37,6 +37,8 @@ public:
   double akPositionDeg(uint8_t id) const;
   int64_t mksCounts(uint16_t id) const;
   bool mksEnabled(uint16_t id) const;
+  /// true면 0x31 응답 부호를 명령 좌표와 반대로 (실기 J4에서 관찰된 동작 재현)
+  void setMksEncoderInverted(uint16_t id, bool inverted);
   /// AK가 명령 timeout으로 토크를 해제했는지 (실기: 명령 1 s 끊기면 해제)
   bool akReleased(uint8_t id) const;
   double ak_timeout_s{1.0};
@@ -63,7 +65,7 @@ private:
   struct Mks
   {
     double counts{0}, target{0}, vmax_cps{0}, vel_cps{0};
-    bool enabled{false}, position_mode{false};
+    bool enabled{false}, position_mode{false}, encoder_inverted{false};
   };
 
   void step(Clock::time_point now);

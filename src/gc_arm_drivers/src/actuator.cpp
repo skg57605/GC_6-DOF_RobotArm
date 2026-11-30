@@ -168,7 +168,9 @@ bool MksActuator::handleFrame(const CanFrame & frame, SteadyClock::time_point no
     // 같은 ID의 다른 응답(F3/F5 상태 등)은 소비만 함
     return mks::checkCrc(frame);
   }
-  const double q = conv::actuatorToJoint(config_, conv::mksCountsToRad(*enc));
+  // 엔코더 값을 명령 좌표로 변환 (부호 보정)
+  const int64_t counts = config_.mks_encoder_sign * *enc;
+  const double q = conv::actuatorToJoint(config_, conv::mksCountsToRad(counts));
   std::lock_guard<std::mutex> lk(mutex_);
   if (last_stamp_) {
     const double dt = std::chrono::duration<double>(now - *last_stamp_).count();

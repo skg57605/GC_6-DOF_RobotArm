@@ -86,6 +86,9 @@ python3 src/gc_arm_description/scripts/compute_collision_matrix.py /tmp/gc_arm.u
     전원 투입 시 실제 자세가 ready에서 J2 ±45°, J3 ±90°, J5 ±70° 이내여야 함
 - 피드백 타임아웃(기본 100 ms), AK 드라이버 에러 코드, AK 과열(기본 80 °C), CAN BUS-OFF → `read()` 오류
   → controller_manager가 컨트롤러를 정지
+- **MKS 엔코더 부호**: 위치 명령(0xF4/0xF5)과 엔코더(0x31) 부호가 반대일 수 있음(J4 실측).
+  `gc_motor_cli mks <id> signcheck`로 확인해 `mks_encoder_sign`에 입력. 미설정 MKS 관절은 기동 거부
+  (부호가 틀리면 활성화 직후 거울 위치로 이동)
 - 명령 위치는 `joints.yaml`의 가동범위로 클램프, 모터 속도는 `max_velocity_deg_s` 이내로 제한
 - **AK는 명령이 1 s 끊기면 토크를 해제한다(실기 확인)** → 컨트롤러 정지·비활성화·하드웨어 오류 시
   별도 스레드가 마지막 목표 위치를 20 Hz로 계속 송신해 팔이 처지지 않게 한다.

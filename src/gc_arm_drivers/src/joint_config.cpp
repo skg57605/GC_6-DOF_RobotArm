@@ -41,7 +41,7 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
   static const std::set<std::string> known = {
     "type", "can_id", "ratio", "direction", "offset", "min_position", "max_position",
     "max_velocity", "velocity_margin", "min_velocity_fraction", "catchup_gain", "ak_pole_pairs",
-    "ak_internal_ratio", "ak_accel", "ak_torque_constant", "startup_reference", "mks_max_rpm", "mks_acc",
+    "ak_internal_ratio", "ak_accel", "ak_torque_constant", "startup_reference", "mks_max_rpm", "mks_acc", "mks_encoder_sign",
     "velocity_filter", "feedback_timeout", "max_temperature"};
 
   JointConfig c;
@@ -90,6 +90,8 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
   }
   num("mks_max_rpm", mks_max_rpm);
   num("mks_acc", mks_acc);
+  double enc_sign = c.mks_encoder_sign;
+  num("mks_encoder_sign", enc_sign);
   num("velocity_filter", c.velocity_filter);
   num("feedback_timeout", c.feedback_timeout);
   num("max_temperature", c.max_temperature);
@@ -109,6 +111,8 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
   if (!(c.ak_pole_pairs > 0) || !(c.ak_internal_ratio > 0)) {fail("ak_pole_pairs, ak_internal_ratio > 0");}
   if (mks_max_rpm < 1 || mks_max_rpm > 3000) {fail("mks_max_rpm 1~3000");}
   if (mks_acc < 0 || mks_acc > 255) {fail("mks_acc 0~255");}
+  if (enc_sign != 1.0 && enc_sign != -1.0) {fail("mks_encoder_sign은 1 또는 -1");}
+  c.mks_encoder_sign = static_cast<int>(enc_sign);
   if (c.velocity_filter <= 0 || c.velocity_filter > 1) {fail("velocity_filter (0, 1]");}
   if (!(c.feedback_timeout > 0)) {fail("feedback_timeout > 0");}
   c.mks_max_rpm = static_cast<uint16_t>(mks_max_rpm);

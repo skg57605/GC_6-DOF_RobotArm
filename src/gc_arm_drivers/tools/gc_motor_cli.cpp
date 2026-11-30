@@ -18,6 +18,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gc_arm_drivers/ak_servo_protocol.hpp"
@@ -589,6 +590,53 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
   return 0;
 }
 
+/// 상대 이동(0xF4)으로 명령 방향과 엔코더(0x31) 방향의 부호 관계를 확인 → mks_encoder_sign
+int mksSignCheck(SocketCan & bus, uint16_t id, const Args & a)
+{
+  const double deg = a.num("deg", 10.0);
+  const uint16_t rpm = static_cast<uint16_t>(a.num("rpm", 30));
+  const auto timeout = milliseconds(200);
+
+  auto r0 = mksReadEncoder(bus, id, timeout);
+  if (!r0) {std::fprintf(stderr, "MKS id=%u 응답 없음\n", id); return 1;}
+  if (!mksTransact(bus, mks::makeEnable(id, true), timeout)) {
+    std::fprintf(stderr, "enable 응답 없음\n");
+    return 1;
+  }
+  auto wait_stop = [&]() {
+      const auto t0 = Clock::now();
+      std::this_thread::sleep_for(milliseconds(100));
+      while (secondsSince(t0) < 5.0 && !g_stop) {
+        auto r = mksTransact(bus, mks::makeQueryStatus(id), timeout);
+        if (r) {
+          auto st = mks::parseStatus(*r, mks::Cmd::QueryStatus);
+          if (st && *st == 1) {return true;}
+        }
+        std::this_thread::sleep_for(milliseconds(50));
+      }
+      return false;
+    };
+  const int32_t rel = static_cast<int32_t>(std::lround(mks::degToCounts(deg)));
+  std::printf("상대 이동 +%.1f deg (모터축) 명령 → 엔코더 변화 확인\n", deg);
+  mksTransact(bus, mks::makePosRelAxis(id, rpm, 50, rel), timeout);
+  if (!wait_stop()) {std::fprintf(stderr, "정지 확인 실패\n"); return 1;}
+  auto r1 = mksReadEncoder(bus, id, timeout);
+  // 원위치
+  mksTransact(bus, mks::makePosRelAxis(id, rpm, 50, -rel), timeout);
+  wait_stop();
+  if (!r1) {std::fprintf(stderr, "엔코더 읽기 실패\n"); return 1;}
+  const double d = mks::countsToDeg(*r1 - *r0);
+  std::printf("엔코더 변화 %+.2f deg\n", d);
+  if (std::fabs(std::fabs(d) - deg) > 0.3 * deg) {
+    std::fprintf(stderr, "변화량이 명령과 크게 다름 (구속/부하/설정 확인) → 판정 보류\n");
+    return 2;
+  }
+  const int sign = d > 0 ? 1 : -1;
+  std::printf("결과: 명령과 엔코더 부호가 %s → joints.yaml 해당 관절에  mks_encoder_sign: %d\n",
+    sign > 0 ? "같음" : "반대", sign);
+  return 0;
+}
+
 int cmdMks(SocketCan & bus, const Args & a)
 {
   if (a.pos.size() < 3) {
@@ -637,6 +685,9 @@ int cmdMks(SocketCan & bus, const Args & a)
   }
   if (sub == "sweep") {
     return mksSweep(bus, id, a);
+  }
+  if (sub == "signcheck") {
+    return mksSignCheck(bus, id, a);
   }
 
   CanFrame f;
@@ -893,6 +944,7 @@ void printUsage()
   mks <id> rel <deg> [--rpm 100] [--acc 50] 상대 위치 (0xF4)
   mks <id> speed <rpm> [--acc 50] | stop [--acc 50] | estop
   mks <id> zero | release-stall
+  mks <id> signcheck [--deg 10] [--rpm 30] 명령/엔코더 부호 관계 확인 (상대 이동 후 원위치)
   mks <id> sweep <amp_deg> <period_s> [--mode pos|speed] [--rpm 300] [--acc 0] [--kp 5] [--rate 100] [--csv f]
   mks <id> set-bitrate <125|250|500|1000> --yes
   mks <id> set-id <new_id> --yes

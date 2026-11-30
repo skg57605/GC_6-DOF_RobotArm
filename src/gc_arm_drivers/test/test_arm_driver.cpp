@@ -352,3 +352,44 @@ TEST(AkHold, SimulatorReleasesWithoutCommands)
   std::this_thread::sleep_for(1300ms);  // write 없음, deactivate 없음
   EXPECT_TRUE(d.simulatedBus()->akReleased(101));
 }
+
+// ---- MKS 엔코더 부호 반대 (실기 J4: F4/F5 명령 +20° → 0x31 -20°) ----
+
+TEST(MksSign, InvertedEncoderWithCorrectSignDoesNotJumpAndTracks)
+{
+  auto joints = partialArm();
+  joints[3] = parseJointConfig("joint4", {{"type", "mks"}, {"can_id", "2"}, {"ratio", "20"},
+    {"max_velocity", "2.0"}, {"mks_max_rpm", "3000"}, {"mks_encoder_sign", "-1"}});
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), joints, &err)) << err;
+  auto * sim = d.simulatedBus();
+  // 모터 내부 좌표 +909 (엔코더는 -909로 보고)
+  sim->addMks(2, 909);
+  sim->setMksEncoderInverted(2, true);
+  ASSERT_TRUE(d.activate(&err)) << err;
+  std::vector<ActuatorState> st;
+  ASSERT_TRUE(d.read(st, &err)) << err;
+  runLoop(d, {0, 0, 0, st[3].position, 0, 0}, 300ms);  // 현재 위치 유지
+  EXPECT_NEAR(sim->mksCounts(2), 909, 2) << "활성화 직후 점프하면 안 됨";
+  runLoop(d, {0, 0, 0, 0.3, 0, 0}, 1500ms);
+  d.read(st, &err);
+  EXPECT_NEAR(st[3].position, 0.3, 3e-3);
+}
+
+TEST(MksSign, WrongSignWouldJump)
+{
+  // 부호 설정을 빠뜨리면 활성화 직후 반대 위치로 이동함을 확인 (보정 필요성 시험)
+  auto joints = partialArm();
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), joints, &err)) << err;
+  auto * sim = d.simulatedBus();
+  sim->addMks(2, 909);
+  sim->setMksEncoderInverted(2, true);
+  ASSERT_TRUE(d.activate(&err)) << err;
+  std::vector<ActuatorState> st;
+  ASSERT_TRUE(d.read(st, &err)) << err;
+  runLoop(d, {0, 0, 0, st[3].position, 0, 0}, 500ms);
+  EXPECT_NEAR(sim->mksCounts(2), -909, 2);
+}
