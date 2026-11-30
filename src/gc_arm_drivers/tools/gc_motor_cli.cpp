@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "gc_arm_drivers/ak_servo_protocol.hpp"
+#include "gc_arm_drivers/joint_conversions.hpp"
 #include "gc_arm_drivers/mks_protocol.hpp"
 #include "gc_arm_drivers/socketcan.hpp"
 #include "gc_arm_drivers/tracking_analysis.hpp"
@@ -500,7 +501,9 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
   if (a.pos.size() < 5) {
     std::fprintf(stderr,
       "사용법: mks <id> sweep <진폭deg> <주기s> [--mode pos|speed] [--cycles N] [--rate Hz]\n"
-      "                       [--rpm 최대rpm] [--acc 0-255] [--kp 1/s] [--csv 파일]\n");
+      "                       [--rpm 최대rpm|auto] [--vmax deg/s] [--acc 0-255] [--kp 1/s] [--csv 파일]\n"
+      "  --rpm auto: ros2_control 드라이버와 같은 방식으로 매 주기 속도 제한 계산\n"
+      "              (목표 속도 x1.5, 하한 vmax x0.2, + 위치 오차 x2/s, 상한 vmax)\n");
     return 1;
   }
   const double amp = std::stod(a.pos[3]);
@@ -508,7 +511,14 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
   const std::string mode = a.str("mode", "pos");
   const double cycles = a.num("cycles", 3);
   const double rate = a.num("rate", 100);
-  const uint16_t max_rpm = static_cast<uint16_t>(a.num("rpm", 300));
+  const bool auto_rpm = a.str("rpm", "") == "auto";
+  const double vmax_deg_s = a.num("vmax", 60.0);
+  const uint16_t max_rpm = auto_rpm ?
+    static_cast<uint16_t>(std::max(1.0, std::ceil(vmax_deg_s / 6.0))) :
+    static_cast<uint16_t>(a.num("rpm", 300));
+  // 드라이버(MksActuator)와 같은 속도 제한 계산용 설정 (모터축 기준, ratio 1)
+  JointConfig speed_cfg;
+  speed_cfg.max_velocity = conv::deg2rad(vmax_deg_s);
   const uint8_t acc = static_cast<uint8_t>(a.num("acc", 0));
   const double kp = a.num("kp", 5.0);  // speed 모드 외부 위치루프 게인 [1/s]
 
@@ -518,8 +528,8 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
     return 1;
   }
   const double p0 = mks::countsToDeg(*c0);
-  std::printf("모드=%s 시작 %.2f deg, 진폭 ±%.1f deg, 주기 %.2f s, %g Hz\n",
-    mode.c_str(), p0, amp, period, rate);
+  std::printf("모드=%s%s 시작 %.2f deg, 진폭 ±%.1f deg, 주기 %.2f s, %g Hz\n",
+    mode.c_str(), auto_rpm ? " (rpm auto)" : "", p0, amp, period, rate);
 
   std::ofstream csv;
   if (a.has("csv")) {
@@ -560,7 +570,14 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
       cmd_rpm = std::clamp(cmd_rpm, -static_cast<int>(max_rpm), static_cast<int>(max_rpm));
       sendFrame(bus, mks::makeSpeed(id, cmd_rpm, acc));
     } else {
-      sendFrame(bus, mks::makePosAbsAxis(id, max_rpm, acc,
+      uint16_t rpm_now = max_rpm;
+      if (auto_rpm) {
+        const double err = meas ? target - *meas : 0.0;
+        const double lim = conv::jointSpeedLimit(speed_cfg, conv::deg2rad(v_ff), conv::deg2rad(err));
+        rpm_now = static_cast<uint16_t>(std::clamp(std::lround(conv::radSToRpm(lim)), 1L, static_cast<long>(max_rpm)));
+        cmd_rpm = rpm_now;
+      }
+      sendFrame(bus, mks::makePosAbsAxis(id, rpm_now, acc,
         static_cast<int32_t>(std::lround(mks::degToCounts(target)))));
       sendFrame(bus, mks::makeReadEncoderAddition(id));
     }
