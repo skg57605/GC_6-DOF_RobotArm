@@ -425,3 +425,49 @@ TEST(ActivateRange, AcceptsSlightlyOutsideWithinMargin)
   d.simulatedBus()->addMks(2, static_cast<int64_t>(20.0 * 1.03 * 16384 / (2 * M_PI)));  // 1.03 rad
   EXPECT_TRUE(d.activate(&err)) << err;
 }
+
+// ---- MKS 드라이버 리셋(엔코더 0 초기화) 감지 ----
+
+namespace
+{
+std::vector<JointConfig> armWithRealisticJ4()
+{
+  auto joints = partialArm();
+  joints[3] = parseJointConfig("joint4", {{"type", "mks"}, {"can_id", "2"}, {"ratio", "20"},
+    {"max_velocity", "1.5"}, {"mks_max_rpm", "600"}, {"mks_encoder_sign", "1"}});
+  return joints;
+}
+}  // namespace
+
+TEST(MksReset, EncoderJumpIsReportedAsError)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), armWithRealisticJ4(), &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  runLoop(d, {0, 0, 0, 0.8, 0, 0}, 2000ms);  // J4: 0.8 rad × 20 = 16 rad 모터
+  std::vector<ActuatorState> st;
+  ASSERT_TRUE(d.read(st, &err)) << err;
+  ASSERT_NEAR(st[3].position, 0.8, 5e-3);
+  d.simulatedBus()->resetMks(2);  // 엔코더 0으로 (관절은 그대로인데 값만 점프)
+  std::vector<double> pos = {0, 0, 0, 0.8, 0, 0}, vel(6, std::nan(""));
+  for (int i = 0; i < 5; ++i) {
+    d.write(pos, vel, &err);  // 폴링 송신
+    std::this_thread::sleep_for(10ms);
+  }
+  EXPECT_FALSE(d.read(st, &err));
+  EXPECT_NE(err.find("joint4"), std::string::npos) << err;
+  EXPECT_NE(err.find("MKS"), std::string::npos) << err;
+}
+
+TEST(MksReset, NormalFastMotionIsNotAJump)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), armWithRealisticJ4(), &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  runLoop(d, {0, 0, 0, 1.5, 0, 0}, 1500ms);   // 최대 속도로 이동
+  runLoop(d, {0, 0, 0, -1.5, 0, 0}, 2500ms);  // 반대 방향 최대 속도
+  std::vector<ActuatorState> st;
+  EXPECT_TRUE(d.read(st, &err)) << err;
+}

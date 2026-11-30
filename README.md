@@ -89,6 +89,9 @@ python3 src/gc_arm_description/scripts/compute_collision_matrix.py /tmp/gc_arm.u
 - **MKS 엔코더 부호**: 위치 명령(0xF4/0xF5)과 엔코더(0x31) 부호가 반대일 수 있음(J4 실측).
   `gc_motor_cli mks <id> signcheck`로 확인해 `mks_encoder_sign`에 입력. 미설정 MKS 관절은 기동 거부
   (부호가 틀리면 활성화 직후 거울 위치로 이동)
+- **MKS는 전원 투입 시 엔코더가 0** → 전원 투입 자세가 영점. MKS 관절은 항상 시작/종료 자세에서 전원을 켤 것.
+  운용 중 MKS 리셋은 엔코더 급변으로 감지해 정지
+- **가동범위 밖에서 시작하면 기동 거부** (첫 명령이 범위 끝으로 클램프되어 크게 움직이는 것 방지)
 - 명령 위치는 `joints.yaml`의 가동범위로 클램프, 모터 속도는 `max_velocity_deg_s` 이내로 제한
 - **AK는 명령이 1 s 끊기면 토크를 해제한다(실기 확인)** → 컨트롤러 정지·비활성화·하드웨어 오류 시
   별도 스레드가 마지막 목표 위치를 20 Hz로 계속 송신해 팔이 처지지 않게 한다.

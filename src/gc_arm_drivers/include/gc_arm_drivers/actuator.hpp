@@ -124,12 +124,16 @@ public:
   bool handleFrame(const CanFrame & frame, SteadyClock::time_point now) override;
 
   static constexpr std::chrono::milliseconds kResendPeriod{500};
+  /// 엔코더 비정상 점프(드라이버 리셋 의심) 에러 코드. 한 번 발생하면 재구성 전까지 유지
+  static constexpr uint8_t kEncoderJumpError = 0xE1;
 
 private:
   std::optional<SteadyClock::time_point> last_stamp_;
   double last_position_{0.0};
   std::optional<int32_t> last_sent_axis_;
   SteadyClock::time_point last_sent_time_{};
+  int64_t last_counts_{0};
+  bool have_counts_{false};
 };
 
 std::unique_ptr<Actuator> makeActuator(const JointConfig & config);

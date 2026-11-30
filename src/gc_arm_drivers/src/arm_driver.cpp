@@ -264,7 +264,10 @@ bool ArmDriver::read(std::vector<ActuatorState> & states, std::string * error)
       os << c.name << ": 피드백 타임아웃(" << static_cast<int>(age * 1000) << " ms) ";
       ok = false;
     }
-    if (states[i].error != 0) {
+    if (states[i].error == MksActuator::kEncoderJumpError && c.type == ActuatorType::Mks) {
+      os << c.name << ": MKS 엔코더 급변 (드라이버 리셋/전원 순단 의심 → 위치 기준 상실, 시작 자세에서 재기동 필요) ";
+      ok = false;
+    } else if (states[i].error != 0) {
       os << c.name << ": 드라이버 에러 코드 " << static_cast<int>(states[i].error) << ' ';
       ok = false;
     }

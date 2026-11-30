@@ -94,6 +94,15 @@ void SimulatedBus::setMksEncoderInverted(uint16_t id, bool inverted)
   mks_[id].encoder_inverted = inverted;
 }
 
+void SimulatedBus::resetMks(uint16_t id)
+{
+  std::lock_guard<std::mutex> lk(mutex_);
+  auto & m = mks_[id];
+  const bool inv = m.encoder_inverted;
+  m = Mks{};
+  m.encoder_inverted = inv;
+}
+
 bool SimulatedBus::mksEnabled(uint16_t id) const
 {
   std::lock_guard<std::mutex> lk(mutex_);

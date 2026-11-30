@@ -172,6 +172,18 @@ bool MksActuator::handleFrame(const CanFrame & frame, SteadyClock::time_point no
   const int64_t counts = config_.mks_encoder_sign * *enc;
   const double q = conv::actuatorToJoint(config_, conv::mksCountsToRad(counts));
   std::lock_guard<std::mutex> lk(mutex_);
+  // 비정상 점프 감지: 모터가 물리적으로 낼 수 없는 속도로 값이 바뀌면 드라이버 리셋(전원 순단 등)으로 판단.
+  // MKS는 전원 투입 시 엔코더가 0으로 초기화되므로, 리셋 후 값을 믿으면 엉뚱한 위치로 구동하게 됨.
+  if (last_stamp_ && have_counts_) {
+    const double dt = std::max(std::chrono::duration<double>(now - *last_stamp_).count(), 0.01);
+    // 드라이버는 mks_max_rpm 이하로만 명령 → 1.5배 + 여유를 넘는 변화는 물리적으로 불가능
+    const double max_counts = 1.5 * config_.mks_max_rpm * mks::kCountsPerRev / 60.0 * dt + 300.0;
+    if (std::fabs(static_cast<double>(counts - last_counts_)) > max_counts) {
+      state_.error = kEncoderJumpError;
+    }
+  }
+  last_counts_ = counts;
+  have_counts_ = true;
   if (last_stamp_) {
     const double dt = std::chrono::duration<double>(now - *last_stamp_).count();
     if (dt > 1e-4) {
