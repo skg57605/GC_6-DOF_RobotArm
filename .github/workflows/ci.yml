@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ROS 없이 드라이버 라이브러리 + 단위 테스트 (빠름)
+  drivers-plain-cmake:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libgtest-dev
+      - name: Configure
+        run: cmake -S src/gc_arm_drivers -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-Werror"
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  # 실제 ROS 2 Jazzy 환경에서 전체 워크스페이스 빌드 + 테스트 + URDF 생성 확인
+  ros2-jazzy:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies (build/test only; MoveIt 등 실행 의존성 제외)
+        run: |
+          apt-get update
+          rosdep update
+          rosdep install --from-paths src --ignore-src -y \
+            --dependency-types build --dependency-types buildtool \
+            --dependency-types build_export --dependency-types test
+          apt-get install -y ros-jazzy-xacro liburdfdom-tools python3-yaml
+      - name: Build
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Test
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon test --event-handlers console_direct+ --packages-select gc_arm_drivers gc_arm_hardware
+          colcon test-result --verbose
+      - name: URDF generation (default / mock_all / all joints enabled / no meshes)
+        run: |
+          source install/setup.bash
+          XACRO=src/gc_arm_description/urdf/gc_arm.urdf.xacro
+          CFG=$PWD/src/gc_arm_description/config
+          xacro $XACRO > /tmp/default.urdf && check_urdf /tmp/default.urdf
+          xacro $XACRO mock_all:=true > /tmp/mock.urdf && check_urdf /tmp/mock.urdf
+          xacro $XACRO use_meshes:=false table_size:=0 > /tmp/plain.urdf && check_urdf /tmp/plain.urdf
+          # 모든 관절 enabled: 필수 파라미터(시작 기준, MKS 부호)가 누락되면 아래 검사에서 확인
+          sed 's/enabled: false/enabled: true/' $CFG/joints.yaml > /tmp/all.yaml
+          xacro $XACRO joints_config:=/tmp/all.yaml > /tmp/all.urdf && check_urdf /tmp/all.urdf
+          python3 - <<'EOF'
+          import xml.etree.ElementTree as ET
+          r = ET.parse('/tmp/all.urdf').getroot()
+          missing = []
+          for j in r.find('ros2_control').findall('joint'):
+              p = {x.get('name'): x.text for x in j.findall('param')}
+              if p['type'] == 'mks' and 'mks_encoder_sign' not in p:
+                  missing.append(f"{j.get('name')}: mks_encoder_sign")
+          print('enabled 시 누락 파라미터:', missing or '없음')
+          EOF
