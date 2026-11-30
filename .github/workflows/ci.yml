@@ -48,7 +48,7 @@ jobs:
       - name: Test
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --event-handlers console_direct+ --packages-select gc_arm_drivers gc_arm_hardware gc_arm_monitor
+          colcon test --event-handlers console_direct+ --packages-select gc_arm_drivers gc_arm_hardware gc_arm_monitor gc_arm_teleop
           colcon test-result --verbose
       - name: URDF generation (default / mock_all / all joints enabled / no meshes)
         run: |

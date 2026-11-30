@@ -1,0 +1,53 @@
+# MoveIt Servo (실시간 조그) 설정 — gc_arm
+# 실기 초기 시험용 보수적 속도. 익숙해지면 scale 값을 올릴 것.
+
+move_group_name: arm
+planning_frame: base_link
+ee_frame: tool0
+robot_link_command_frame: base_link
+
+## 입력: unitless = [-1, 1] (조이스틱/키보드), 아래 scale을 곱해 실제 속도로
+command_in_type: unitless
+scale:
+  linear: 0.08       # [m/s]  툴 끝 최대 직선 속도
+  rotational: 0.3    # [rad/s] 툴 최대 회전 속도
+  joint: 0.3         # [rad/s] 관절 조그 최대 속도
+
+## 출력: joint_trajectory_controller(arm_controller)로 직접
+publish_period: 0.01             # 100 Hz (controller_manager update_rate와 동일)
+max_expected_latency: 0.1
+command_out_type: trajectory_msgs/JointTrajectory
+command_out_topic: /arm_controller/joint_trajectory
+publish_joint_positions: true
+publish_joint_velocities: true   # 하드웨어가 속도 명령으로 모터 속도 제한 계산
+publish_joint_accelerations: false
+
+## 입력 토픽
+cartesian_command_in_topic: ~/delta_twist_cmds
+joint_command_in_topic: ~/delta_joint_cmds
+pose_command_in_topic: ~/pose_target_cmds
+joint_topic: /joint_states
+status_topic: ~/status
+incoming_command_timeout: 0.15   # [s] 입력이 끊기면 정지
+
+## 부드럽게
+use_smoothing: true
+smoothing_filter_plugin_name: online_signal_smoothing::ButterworthFilterPlugin
+
+## 특이점 / 관절 한계
+lower_singularity_threshold: 17.0
+hard_stop_singularity_threshold: 30.0
+leaving_singularity_threshold_multiplier: 2.0
+joint_limit_margins: [0.1]       # [rad] 가동범위 끝에서 이만큼 전에 정지
+halt_all_joints_in_joint_mode: true
+halt_all_joints_in_cartesian_mode: true
+
+## 충돌 검사 (자기충돌 + 작업대)
+check_collisions: true
+collision_check_rate: 10.0
+self_collision_proximity_threshold: 0.01
+scene_collision_proximity_threshold: 0.02
+check_octomap_collisions: false
+
+# move_group이 함께 실행되므로 Servo는 주 planning scene이 아님
+is_primary_planning_scene_monitor: false

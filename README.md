@@ -12,6 +12,7 @@ CubeMars AK45 + MKS SERVO42D/57D를 하나의 CAN 버스로 구동하는 6축 �
 | `gc_arm_description` | DH 기반 URDF(xacro), `config/joints.yaml`(관절·하드웨어 설정 단일 출처) | – |
 | `gc_arm_bringup` | `controllers.yaml`, 기동 launch | – |
 | `gc_arm_monitor` | 관절 상태 모니터: 위치·속도·전류·온도·갱신 주기 터미널 표 + `/diagnostics` | rclpy |
+| `gc_arm_teleop` | 키보드·게임패드 조그 (MoveIt Servo 입력) | rclpy |
 | `gc_arm_moveit_config` | SRDF(그룹·자세·충돌 제외), KDL, OMPL, 컨트롤러 연동, MoveIt launch | MoveIt 2 |
 
 ## 빌드
@@ -47,6 +48,18 @@ ros2 launch gc_arm_moveit_config moveit.launch.py mock_all:=true
 - 이름 붙은 자세: `zero`(수평 신전), `upright`(수직, 중력 부하 최소), `ready`(L자, 툴 아래)
 - 기본 속도/가속도 스케일 0.1 — 실기 초기 시험은 이 값 유지
 - 작업대 상판(base 바닥면 높이)이 충돌 객체로 포함되어 있어 MoveIt은 작업대를 관통하는 경로를 만들지 않음
+
+실시간 조그 (MoveIt Servo):
+```bash
+ros2 launch gc_arm_moveit_config servo.launch.py mock_all:=true
+ros2 run gc_arm_teleop keyboard_jog          # 다른 터미널, 키 안내가 표시됨
+# 게임패드: LB(데드맨)를 누른 채 조작
+ros2 run joy joy_node --ros-args -p autorepeat_rate:=50.0
+ros2 run gc_arm_teleop joy_jog
+```
+- 키보드: `m` 직교/관절 모드, 직교 `w/s a/d q/e` 이동 · `u/o i/k j/l` 회전, 관절 `1~6` 선택 후 `w/s`, `[ ]` 속도, 스페이스 정지
+- 초기 속도 상한: 툴 0.08 m/s, 0.3 rad/s, 관절 0.3 rad/s (`gc_arm_moveit_config/config/servo.yaml`)
+- 충돌(자기충돌·작업대)·특이점·관절 한계 근처에서 Servo가 감속/정지
 
 관절 상태 모니터 (ros2_control 실행 중 다른 터미널에서):
 ```bash
