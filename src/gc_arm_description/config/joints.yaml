@@ -50,7 +50,7 @@ joints:
     effort_nm: 2.0
     mks_max_rpm: 600
     mks_acc: 0
-    mks_encoder_sign: null        # TODO gc_motor_cli mks 1 signcheck — 확인 전에는 enabled: true 불가
+    mks_encoder_sign: 1           # 실측 signcheck: +10° → +9.4~9.95° (부호 같음)
 
   joint2:                      # 어깨 — AK45-36 + 외부 4:1
     enabled: false
@@ -131,4 +131,4 @@ joints:
     effort_nm: 0.4
     mks_max_rpm: 600
     mks_acc: 0
-    mks_encoder_sign: null        # TODO gc_motor_cli mks 3 signcheck — 확인 전에는 enabled: true 불가
+    mks_encoder_sign: 1           # 실측 signcheck: +10° → +10.55° (부호 같음)

@@ -71,7 +71,7 @@ struct Args
   }
 };
 
-const std::set<std::string> kFlagOptions = {"yes", "hold", "help"};
+const std::set<std::string> kFlagOptions = {"yes", "hold", "help", "no_return"};
 
 Args parseArgs(int argc, char ** argv)
 {
@@ -637,6 +637,90 @@ int mksSignCheck(SocketCan & bus, uint16_t id, const Args & a)
   return 0;
 }
 
+/// 계단 응답 측정: 상대 이동(0xF4) 후 엔코더를 고속 폴링 → 오버슈트, 정착 시간, 정상 오차, 잔류 진동
+int mksStep(SocketCan & bus, uint16_t id, const Args & a)
+{
+  if (a.pos.size() < 4) {
+    std::fprintf(stderr,
+      "사용법: mks <id> step <deg> [--rpm 60] [--acc 50] [--duration 2] [--rate 100] [--csv 파일] [--no_return 1]\n"
+      "  deg: 모터축 기준 상대 이동량\n");
+    return 1;
+  }
+  const double deg = std::stod(a.pos[3]);
+  const uint16_t rpm = static_cast<uint16_t>(a.num("rpm", 60));
+  const uint8_t acc = static_cast<uint8_t>(a.num("acc", 50));
+  const double dur_s = a.num("duration", 2.0);
+  const double rate = a.num("rate", 100);
+  const auto timeout = milliseconds(20);
+
+  auto r0 = mksReadEncoder(bus, id, milliseconds(200));
+  if (!r0) {std::fprintf(stderr, "MKS id=%u 응답 없음\n", id); return 1;}
+  mksTransact(bus, mks::makeEnable(id, true), milliseconds(200));
+
+  const int32_t rel = static_cast<int32_t>(std::lround(mks::degToCounts(deg)));
+  std::vector<double> t, d;
+  const auto t0 = Clock::now();
+  sendFrame(bus, mks::makePosRelAxis(id, rpm, acc, rel));
+  const auto dt = std::chrono::duration_cast<Clock::duration>(duration<double>(1.0 / rate));
+  auto next = t0;
+  while (!g_stop && secondsSince(t0) < dur_s) {
+    next += dt;
+    if (auto r = mksReadEncoder(bus, id, timeout)) {
+      t.push_back(secondsSince(t0));
+      d.push_back(mks::countsToDeg(*r - *r0));
+    }
+    std::this_thread::sleep_until(next);
+  }
+  std::ofstream csv;
+  if (a.has("csv")) {
+    csv.open(a.str("csv", ""));
+    csv << "t,delta_deg\n";
+    for (size_t i = 0; i < t.size(); ++i) {csv << t[i] << ',' << d[i] << '\n';}
+  }
+  if (!a.has("no_return")) {
+    std::this_thread::sleep_for(milliseconds(200));
+    mksTransact(bus, mks::makePosRelAxis(id, rpm, acc, -rel), milliseconds(200));
+  }
+  if (t.size() < 20) {std::fprintf(stderr, "샘플 부족 (%zu)\n", t.size()); return 1;}
+
+  // 부호 자동 판정 (명령/엔코더 부호 반대인 모터 대응): 진행 방향을 +로 맞춤
+  const double T = std::fabs(deg);
+  const size_t n = d.size(), tail = std::max<size_t>(5, n / 10);
+  double final_raw = 0.0;
+  for (size_t i = n - tail; i < n; ++i) {final_raw += d[i];}
+  final_raw /= tail;
+  const double sgn = final_raw >= 0 ? 1.0 : -1.0;
+  for (auto & v : d) {v *= sgn;}
+  const double fin = std::fabs(final_raw);
+  double peak = 0.0, t_peak = 0.0, t10 = -1, t90 = -1;
+  for (size_t i = 0; i < n; ++i) {
+    if (d[i] > peak) {peak = d[i]; t_peak = t[i];}
+    if (t10 < 0 && d[i] >= 0.1 * T) {t10 = t[i];}
+    if (t90 < 0 && d[i] >= 0.9 * T) {t90 = t[i];}
+  }
+  const double band = std::max(0.02 * T, 0.2);
+  double t_settle = 0.0;
+  for (size_t i = 0; i < n; ++i) {
+    if (std::fabs(d[i] - T) > band) {t_settle = t[i];}
+  }
+  double var = 0.0;
+  for (size_t i = n - tail; i < n; ++i) {var += (d[i] - fin) * (d[i] - fin);}
+  const double ripple = std::sqrt(var / tail);
+  int crossings = 0;
+  for (size_t i = 1; i < n; ++i) {
+    if ((d[i - 1] - T) * (d[i] - T) < 0) {++crossings;}
+  }
+
+  std::printf("계단 응답 (MKS id=%u, 명령 %+.1f deg, %u rpm, acc %u, 샘플 %zu개 %.0f Hz)\n",
+    id, deg, rpm, acc, n, n / dur_s);
+  std::printf("  상승 시간(10→90%%) : %s\n", (t10 >= 0 && t90 >= 0) ? (std::to_string(static_cast<int>((t90 - t10) * 1000)) + " ms").c_str() : "목표 미도달");
+  std::printf("  최대값            : %.2f deg (%.2f s) → 오버슈트 %.1f %%\n", peak, t_peak, (peak - T) / T * 100.0);
+  std::printf("  목표 교차 횟수    : %d 회 (진동 횟수 지표)\n", crossings);
+  std::printf("  정착 시간(±%.2f°) : %s\n", band, t_settle >= dur_s - 1.5 / rate ? "측정 시간 내 미정착" : (std::to_string(static_cast<int>(t_settle * 1000)) + " ms").c_str());
+  std::printf("  최종값            : %.2f deg → 정상 오차 %+.2f deg, 마지막 구간 흔들림 %.2f deg rms\n", fin, fin - T, ripple);
+  return 0;
+}
+
 int cmdMks(SocketCan & bus, const Args & a)
 {
   if (a.pos.size() < 3) {
@@ -688,6 +772,9 @@ int cmdMks(SocketCan & bus, const Args & a)
   }
   if (sub == "signcheck") {
     return mksSignCheck(bus, id, a);
+  }
+  if (sub == "step") {
+    return mksStep(bus, id, a);
   }
 
   CanFrame f;
@@ -945,6 +1032,8 @@ void printUsage()
   mks <id> speed <rpm> [--acc 50] | stop [--acc 50] | estop
   mks <id> zero | release-stall
   mks <id> signcheck [--deg 10] [--rpm 30] 명령/엔코더 부호 관계 확인 (상대 이동 후 원위치)
+  mks <id> step <deg> [--rpm 60] [--acc 50] [--duration 2] [--csv f]
+                                            계단 응답: 오버슈트·정착 시간·정상 오차 측정 후 원위치
   mks <id> sweep <amp_deg> <period_s> [--mode pos|speed] [--rpm 300] [--acc 0] [--kp 5] [--rate 100] [--csv f]
   mks <id> set-bitrate <125|250|500|1000> --yes
   mks <id> set-id <new_id> --yes
