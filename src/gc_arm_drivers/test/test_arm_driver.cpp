@@ -393,3 +393,35 @@ TEST(MksSign, WrongSignWouldJump)
   runLoop(d, {0, 0, 0, st[3].position, 0, 0}, 500ms);
   EXPECT_NEAR(sim->mksCounts(2), -909, 2);
 }
+
+// ---- 가동범위 밖에서 시작 시 기동 거부 (실기: J1 MKS 좌표가 -10050°로 남은 상황) ----
+
+TEST(ActivateRange, RefusesWhenJointStartsOutsideLimits)
+{
+  auto joints = partialArm();
+  joints[3] = parseJointConfig("joint4", {{"type", "mks"}, {"can_id", "2"}, {"ratio", "20"},
+    {"max_velocity", "2.0"}, {"mks_max_rpm", "3000"}, {"mks_encoder_sign", "1"},
+    {"min_position", "-1.0"}, {"max_position", "1.0"}});
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), joints, &err)) << err;
+  // 모터축 30 rad → 관절 1.5 rad (범위 ±1.0 밖)
+  d.simulatedBus()->addMks(2, static_cast<int64_t>(30.0 * 16384 / (2 * M_PI)));
+  EXPECT_FALSE(d.activate(&err));
+  EXPECT_NE(err.find("joint4"), std::string::npos) << err;
+  // 모터가 움직이지 않았어야 함
+  std::this_thread::sleep_for(100ms);
+  EXPECT_NEAR(d.simulatedBus()->mksCounts(2), 30.0 * 16384 / (2 * M_PI), 2);
+}
+
+TEST(ActivateRange, AcceptsSlightlyOutsideWithinMargin)
+{
+  auto joints = partialArm();
+  joints[3] = parseJointConfig("joint4", {{"type", "mks"}, {"can_id", "2"}, {"ratio", "20"},
+    {"mks_encoder_sign", "1"}, {"min_position", "-1.0"}, {"max_position", "1.0"}});
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), joints, &err)) << err;
+  d.simulatedBus()->addMks(2, static_cast<int64_t>(20.0 * 1.03 * 16384 / (2 * M_PI)));  // 1.03 rad
+  EXPECT_TRUE(d.activate(&err)) << err;
+}

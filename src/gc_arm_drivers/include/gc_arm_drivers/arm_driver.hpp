@@ -27,6 +27,9 @@ class SimulatedBus;
 class ArmDriver
 {
 public:
+  /// 활성화 시 허용하는 가동범위 밖 여유 [rad] (약 5°)
+  static constexpr double kActivateRangeMargin = 0.0873;
+
   struct Options
   {
     /// "can0" 등 SocketCAN 인터페이스, 또는 "sim" (SimulatedBus 사용)

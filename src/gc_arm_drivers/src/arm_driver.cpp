@@ -3,6 +3,7 @@
 #include <linux/can/error.h>
 
 #include <cmath>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <thread>
@@ -148,6 +149,22 @@ bool ArmDriver::activate(std::string * error)
       startup_log_.clear();
       for (auto & a : actuators_) {
         if (auto msg = a->resolveStartup(); !msg.empty()) {startup_log_.push_back(msg);}
+      }
+      // 가동범위 밖에서 시작하면 첫 명령이 범위 끝으로 클램프되어 큰 이동이 발생 → 기동 거부
+      std::ostringstream bad;
+      for (auto & a : actuators_) {
+        if (!a->usesBus()) {continue;}
+        const auto & c = a->config();
+        const double q = a->state().position;
+        if (q < c.min_position - kActivateRangeMargin || q > c.max_position + kActivateRangeMargin) {
+          bad << c.name << "=" << q * 180.0 / M_PI << "deg(범위 " << c.min_position * 180.0 / M_PI
+              << "~" << c.max_position * 180.0 / M_PI << ") ";
+        }
+      }
+      if (!bad.str().empty()) {
+        setError(error, "가동범위 밖에서 시작: " + bad.str() +
+          "→ 영점(offset)·시작 자세·모터 좌표 확인 (MKS는 전원 재투입 또는 zero 필요할 수 있음)");
+        return false;
       }
       active_ = true;
       return true;
