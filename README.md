@@ -68,6 +68,8 @@ ros2 run gc_arm_monitor gc_arm_monitor
 온도 65 °C / 전류 5 A에서 WARN, 75 °C / 10 A에서 CRIT, 0.5 s 갱신 없으면 STALE (파라미터로 조정).
 `/diagnostics`로도 발행하므로 `rqt_robot_monitor`에서 볼 수 있습니다.
 
+CANable을 candleLight 펌웨어로 바꾸는 방법: [`docs/candlelight.md`](docs/candlelight.md)
+
 관절 움직여 보기:
 ```bash
 ros2 run rqt_joint_trajectory_controller rqt_joint_trajectory_controller
