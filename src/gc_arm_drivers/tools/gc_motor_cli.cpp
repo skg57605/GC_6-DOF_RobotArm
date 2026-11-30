@@ -194,6 +194,10 @@ std::string decodeFrame(const CanFrame & f)
         static_cast<long long>(*enc), mks::countsToDeg(*enc));
       return buf;
     }
+    if (auto e = mks::parseEncoderCarry(f)) {
+      std::snprintf(buf, sizeof(buf), "MKS id=%u 엔코더 carry=%d value=%u", f.id, e->carry, e->value);
+      return buf;
+    }
     if (auto spd = mks::parseSpeed(f)) {
       std::snprintf(buf, sizeof(buf), "MKS id=%u 속도=%d rpm", f.id, *spd);
       return buf;
@@ -812,6 +816,12 @@ int cmdMks(SocketCan & bus, const Args & a)
     }
     std::printf("MKS id=%u 엔코더 %lld count = %.2f deg (응답 %.2f ms)\n",
       id, static_cast<long long>(*enc), mks::countsToDeg(*enc), latency_ms);
+    if (auto r = mksTransact(bus, mks::makeReadEncoderCarry(id), timeout)) {
+      if (auto e = mks::parseEncoderCarry(*r)) {
+        std::printf("  엔코더(0x30) carry=%d value=%u (한 바퀴 내 %.2f deg)\n",
+          e->carry, e->value, e->value * 360.0 / mks::kCountsPerRev);
+      }
+    }
     if (auto r = mksTransact(bus, mks::makeReadSpeed(id), timeout)) {
       if (auto s = mks::parseSpeed(*r)) {std::printf("  속도 %d rpm\n", *s);}
     }

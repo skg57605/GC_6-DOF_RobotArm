@@ -142,6 +142,19 @@ std::optional<int64_t> parseEncoderAddition(const CanFrame & frame)
   return bytes::getBeInt48(&frame.data[1]);
 }
 
+std::optional<EncoderCarry> parseEncoderCarry(const CanFrame & frame)
+{
+  if (frame.dlc != 8 || !checkCrc(frame) ||
+    frame.data[0] != static_cast<uint8_t>(Cmd::ReadEncoderCarry))
+  {
+    return std::nullopt;
+  }
+  EncoderCarry e;
+  e.carry = static_cast<int32_t>(bytes::getBe32(&frame.data[1]));
+  e.value = bytes::getBe16(&frame.data[5]);
+  return e;
+}
+
 std::optional<int16_t> parseSpeed(const CanFrame & frame)
 {
   if (frame.dlc != 4 || !checkCrc(frame) || frame.data[0] != static_cast<uint8_t>(Cmd::ReadSpeed)) {

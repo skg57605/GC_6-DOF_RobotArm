@@ -116,3 +116,18 @@ TEST(Mks, DegCountConversion)
   EXPECT_NEAR(degToCounts(360.0), 16384.0, 1e-9);
   EXPECT_NEAR(degToCounts(90.0), 4096.0, 1e-9);
 }
+
+TEST(Mks, ParseEncoderCarry)
+{
+  CanFrame f;
+  f.id = 1;
+  f.dlc = 8;
+  // carry = -2 (0xFFFFFFFE), value = 0x1234
+  f.data = {0x30, 0xFF, 0xFF, 0xFF, 0xFE, 0x12, 0x34, 0};
+  f.data[7] = crc(1, f.data.data(), 7);
+  auto e = parseEncoderCarry(f);
+  ASSERT_TRUE(e.has_value());
+  EXPECT_EQ(e->carry, -2);
+  EXPECT_EQ(e->value, 0x1234);
+  EXPECT_FALSE(parseEncoderAddition(f).has_value());
+}

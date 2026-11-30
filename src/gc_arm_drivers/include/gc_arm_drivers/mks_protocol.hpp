@@ -93,6 +93,14 @@ CanFrame makeSetResponse(uint16_t id, bool respond, bool active);
 /// 유효한 MKS 응답(CRC 정상, dlc ≥ 2)이면 명령코드 반환
 std::optional<uint8_t> responseCmd(const CanFrame & frame);
 std::optional<int64_t> parseEncoderAddition(const CanFrame & frame);  ///< 0x31, int48 count
+
+/// 0x30 응답: carry(회전수, int32) + value(한 바퀴 내 값 0~0x3FFF)
+struct EncoderCarry
+{
+  int32_t carry{0};
+  uint16_t value{0};
+};
+std::optional<EncoderCarry> parseEncoderCarry(const CanFrame & frame);
 std::optional<int16_t> parseSpeed(const CanFrame & frame);            ///< 0x32, rpm
 /// 1바이트 상태 응답 (F1, F3, F4, F5, F6, 92, 3D, 8x 설정 등)
 std::optional<uint8_t> parseStatus(const CanFrame & frame, Cmd expected);
