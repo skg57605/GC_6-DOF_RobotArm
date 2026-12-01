@@ -658,6 +658,27 @@ int mksSweep(SocketCan & bus, uint16_t id, const Args & a)
   return 0;
 }
 
+/// 엔코더 값이 일정해질 때까지 대기 (MKS 명령 응답(CanRsp)을 끈 경우에도 동작).
+/// 50 ms 간격으로 0x31을 읽어 변화 ≤ 2 count가 4회 연속이면 정지로 판단
+bool mksWaitSettled(SocketCan & bus, uint16_t id, double timeout_s = 5.0)
+{
+  const auto t0 = Clock::now();
+  std::this_thread::sleep_for(milliseconds(100));
+  std::optional<int64_t> prev;
+  int stable = 0;
+  while (secondsSince(t0) < timeout_s && !g_stop) {
+    auto c = mksReadEncoder(bus, id, milliseconds(50));
+    if (c && prev && std::llabs(*c - *prev) <= 2) {
+      if (++stable >= 4) {return true;}
+    } else {
+      stable = 0;
+    }
+    if (c) {prev = c;}
+    std::this_thread::sleep_for(milliseconds(50));
+  }
+  return false;
+}
+
 /// 상대 이동(0xF4)으로 명령 방향과 엔코더(0x31) 방향의 부호 관계를 확인 → mks_encoder_sign
 int mksSignCheck(SocketCan & bus, uint16_t id, const Args & a)
 {
@@ -667,23 +688,8 @@ int mksSignCheck(SocketCan & bus, uint16_t id, const Args & a)
 
   auto r0 = mksReadEncoder(bus, id, timeout);
   if (!r0) {std::fprintf(stderr, "MKS id=%u 응답 없음\n", id); return 1;}
-  if (!mksTransact(bus, mks::makeEnable(id, true), timeout)) {
-    std::fprintf(stderr, "enable 응답 없음\n");
-    return 1;
-  }
-  auto wait_stop = [&]() {
-      const auto t0 = Clock::now();
-      std::this_thread::sleep_for(milliseconds(100));
-      while (secondsSince(t0) < 5.0 && !g_stop) {
-        auto r = mksTransact(bus, mks::makeQueryStatus(id), timeout);
-        if (r) {
-          auto st = mks::parseStatus(*r, mks::Cmd::QueryStatus);
-          if (st && *st == 1) {return true;}
-        }
-        std::this_thread::sleep_for(milliseconds(50));
-      }
-      return false;
-    };
+  mksTransact(bus, mks::makeEnable(id, true), timeout);  // 응답(CanRsp)이 꺼져 있어도 동작
+  auto wait_stop = [&]() {return mksWaitSettled(bus, id);};
   const int32_t rel = static_cast<int32_t>(std::lround(mks::degToCounts(deg)));
   std::printf("상대 이동 +%.1f deg (모터축) 명령 → 엔코더 변화 확인\n", deg);
   mksTransact(bus, mks::makePosRelAxis(id, rpm, 50, rel), timeout);
@@ -916,8 +922,9 @@ int cmdMks(SocketCan & bus, const Args & a)
   std::printf("송신: %s\n", toString(f).c_str());
   auto r = mksTransact(bus, f, timeout);
   if (!r) {
-    std::fprintf(stderr, "응답 없음 (설정 명령은 응답 후 새 설정이 적용될 수 있음)\n");
-    return 1;
+    std::printf("응답 없음 — 드라이버의 명령 응답(CanRsp)을 꺼 둔 경우 정상이며 명령은 수행됩니다.\n"
+      "  확인: mks %u read\n", id);
+    return 0;
   }
   if (auto s = mks::parseStatus(*r, expect)) {
     std::printf("응답 status=%u", *s);

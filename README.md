@@ -126,6 +126,7 @@ python3 src/gc_arm_description/scripts/compute_collision_matrix.py /tmp/gc_arm.u
   (부호가 틀리면 활성화 직후 거울 위치로 이동)
 - **MKS는 전원 투입 시 엔코더가 0** → 전원 투입 자세가 영점. MKS 관절은 항상 시작/종료 자세에서 전원을 켤 것.
   운용 중 MKS 리셋은 엔코더 급변으로 감지해 정지
+- **MKS 명령 응답(CanRsp) 끄기**: `gc_motor_cli mks <id> set-response 0 0 --yes`. 켜 두면 엔코더 읽기 응답이 10~20% 누락됨
 - **가동범위 밖에서 시작하면 기동 거부** (첫 명령이 범위 끝으로 클램프되어 크게 움직이는 것 방지)
 - 명령 위치는 `joints.yaml`의 가동범위로 클램프, 모터 속도는 `max_velocity_deg_s` 이내로 제한
 - **AK는 명령이 1 s 끊기면 토크를 해제한다(실기 확인)** → 컨트롤러 정지·비활성화·하드웨어 오류 시
