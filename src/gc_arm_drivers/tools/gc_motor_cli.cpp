@@ -72,7 +72,7 @@ struct Args
   }
 };
 
-const std::set<std::string> kFlagOptions = {"yes", "hold", "help", "no_return"};
+const std::set<std::string> kFlagOptions = {"yes", "hold", "help", "no_return", "short_path_guard"};
 
 Args parseArgs(int argc, char ** argv)
 {
@@ -323,7 +323,7 @@ int akMove(SocketCan & bus, uint8_t id, const Args & a)
   if (a.pos.size() < 4) {
     std::fprintf(stderr,
       "사용법: ak <id> move <목표deg> [--spd 3000] [--acc 10000] [--rate 100] [--tol 0.5] [--timeout_s 15]\n"
-      "                    [--max_current 2.5] [--hold 초] [--observe 초]\n"
+      "                    [--max_current 2.5] [--hold 초] [--observe 초] [--short_path_guard]\n"
       "  보호: 피드백 0.3 s 끊김 또는 |전류| > max_current 이면 즉시 송신 중단\n"
       "  --hold    : 도달 후 목표를 계속 송신하며 유지하는 시간\n"
       "  --observe : 이후 송신을 멈추고 위치·전류 관찰 (모터 timeout 동작 확인용)\n");
@@ -338,6 +338,9 @@ int akMove(SocketCan & bus, uint8_t id, const Args & a)
   const double hold_s = a.num("hold", 0);
   const double observe_s = a.num("observe", 0);
   const double max_current = a.num("max_current", 2.5);
+  // 최단 경로 가드: 모터가 단일 회전(Single) 모드에서 목표를 어떻게 해석하는지 시험할 때 사용.
+  // 실제 이동량(360 경계를 이어 붙인 값)이 최단 경로 반대 방향으로 3° 넘거나, 최단 거리 + 10°를 넘으면 중단
+  const bool short_guard = a.has("short_path_guard");
   constexpr double kFeedbackLossS = 0.3;
 
   auto fb0 = waitAkFeedback(bus, id, milliseconds(1000));
@@ -392,12 +395,35 @@ int akMove(SocketCan & bus, uint8_t id, const Args & a)
   const auto t0 = Clock::now();
   double next_print = 0.0;
   bool reached = false;
+  // 360 경계를 이어 붙인 실제 이동량
+  const double start_raw = last->position_deg;
+  double prev_raw = start_raw, travel = 0.0;
+  double d_short = std::fmod(target - start_raw, 360.0);
+  if (d_short > 180.0) {d_short -= 360.0;}
+  if (d_short < -180.0) {d_short += 360.0;}
+  if (short_guard) {
+    std::printf("최단 경로 가드: 최단 이동 %+.1f deg 예상\n", d_short);
+  }
   while (!g_stop && secondsSince(t0) < timeout_s) {
     if (!pump(Clock::now() + dt, true)) {return aborted();}
+    double dr = last->position_deg - prev_raw;
+    if (dr > 180.0) {dr -= 360.0;}
+    if (dr < -180.0) {dr += 360.0;}
+    travel += dr;
+    prev_raw = last->position_deg;
+    if (short_guard) {
+      const double dir = d_short >= 0 ? 1.0 : -1.0;
+      if (travel * dir < -3.0 || std::fabs(travel) > std::fabs(d_short) + 10.0) {
+        // 현재 위치 유지 명령 후 중단
+        sendFrame(bus, ak::servo::makePositionSpeed(id, last->position_deg, spd, acc));
+        std::fprintf(stderr, "⛔ 최단 경로 가드: 실제 이동 %+.1f deg (예상 %+.1f deg) → 정지\n", travel, d_short);
+        return 4;
+      }
+    }
     const double t = secondsSince(t0);
     if (t >= next_print) {
-      std::printf("  %5.2fs  pos=%9.1f deg  spd=%7.0f erpm  cur=%6.2f A\n",
-        t, last->position_deg, last->speed_erpm, last->current_a);
+      std::printf("  %5.2fs  pos=%9.1f deg  이동 %+7.1f deg  spd=%7.0f erpm  cur=%6.2f A\n",
+        t, last->position_deg, travel, last->speed_erpm, last->current_a);
       next_print += 0.2;
     }
     if (std::fabs(last->position_deg - target) < tol && std::fabs(last->speed_erpm) < 50) {
