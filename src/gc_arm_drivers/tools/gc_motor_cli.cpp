@@ -952,6 +952,7 @@ int cmdBusTest(SocketCan & bus, const Args & a)
   const bool hold = a.has("hold");
   const double spd = a.num("spd", 10000);
   const double acc = a.num("acc", 30000);
+  const std::string order = a.str("order", "driver");
 
   if (ak_ids.empty() && mks_ids.empty()) {
     std::fprintf(stderr, "사용법: bustest --ak 101,102,103 --mks 1,2,3 [--rate 100] [--duration 10] [--hold]\n");
@@ -985,7 +986,8 @@ int cmdBusTest(SocketCan & bus, const Args & a)
   auto win_start = t0;
   size_t cycles = 0;
 
-  std::printf("버스 테스트: %g Hz, %g s, hold=%s (Ctrl+C 중단)\n", rate, duration_s, hold ? "on" : "off");
+  std::printf("버스 테스트: %g Hz, %g s, hold=%s, MKS 송신 순서=%s (Ctrl+C 중단)\n",
+    rate, duration_s, hold ? "on" : "off", order.c_str());
   std::printf("주의: AK는 업로드 주기로 송신하는 피드백을 수동 계수, MKS는 매 주기 0x31 폴링\n");
 
   auto handle = [&](const CanFrame & f) {
@@ -1024,18 +1026,33 @@ int cmdBusTest(SocketCan & bus, const Args & a)
         ++send_fail;
       }
     }
-    for (int id : mks_ids) {
-      if (hold && !sendFrame(bus, mks::makePosAbsAxis(static_cast<uint16_t>(id), 100, 0,
-        static_cast<int32_t>(mks_hold[id]))))
-      {
-        ++send_fail;
-      }
-      if (sendFrame(bus, mks::makeReadEncoderAddition(static_cast<uint16_t>(id)))) {
-        mks_sent[id] = Clock::now();
-        mks_pending[id] = true;
-      } else {
-        ++send_fail;
-      }
+    // MKS 송신 순서:
+    //  driver(기본): 모든 MKS 위치 명령 → 모든 MKS 읽기 (ros2_control 드라이버와 같은 순서)
+    //  pair: MKS마다 위치 명령 직후 바로 읽기 (이전 bustest 방식)
+    //  read_first: 모든 읽기 → 모든 위치 명령
+    auto send_hold = [&](int id) {
+        if (hold && !sendFrame(bus, mks::makePosAbsAxis(static_cast<uint16_t>(id), 100, 0,
+          static_cast<int32_t>(mks_hold[id]))))
+        {
+          ++send_fail;
+        }
+      };
+    auto send_read = [&](int id) {
+        if (sendFrame(bus, mks::makeReadEncoderAddition(static_cast<uint16_t>(id)))) {
+          mks_sent[id] = Clock::now();
+          mks_pending[id] = true;
+        } else {
+          ++send_fail;
+        }
+      };
+    if (order == "pair") {
+      for (int id : mks_ids) {send_hold(id); send_read(id);}
+    } else if (order == "read_first") {
+      for (int id : mks_ids) {send_read(id);}
+      for (int id : mks_ids) {send_hold(id);}
+    } else {
+      for (int id : mks_ids) {send_hold(id);}
+      for (int id : mks_ids) {send_read(id);}
     }
     next += dt;
     receiveUntil(bus, next, handle);
@@ -1115,7 +1132,7 @@ void printUsage()
   mks <id> set-mode <0-5> --yes             (5 = SR_vFOC)
   mks <id> set-current <mA> --yes
 
-  bustest --ak 101,102,103 --mks 1,2,3 [--rate 100] [--duration 10] [--hold]
+  bustest --ak 101,102,103 --mks 1,2,3 [--rate 100] [--duration 10] [--hold] [--order driver|pair|read_first]
                                             혼합 버스 응답률/지연 측정
                                             --hold: 현재 위치 유지 명령을 매 주기 송신
 
