@@ -215,7 +215,7 @@ GC_6-DOF_RobotArm/          ← 저장소 루트 = colcon 워크스페이스
 
 | 단계 | 내용 | 상태 |
 |---|---|---|
-| Phase 0 | `gc_arm_drivers` + `gc_motor_cli`: 모터별 구동/조회, 혼합 버스 시험, MKS 추종 방식 비교 | 6축 단일 버스 통신 확인 (1 Mbps): AK 3대 각 200 Hz, MKS 0x31 응답 100%(읽기만) / 94~98%(같은 MKS에 0xF5 직후 0x31). candleLight 전환으로 최대 지연 8.8 → 4.5 ms. 남은 누락은 MKS가 위치 명령 상태 응답을 송신 대기 중일 때 읽기 응답을 버리는 것(높은 ID일수록 심함) → **명령 응답(CanRsp) 끄면 응답률 100%** (MKS3 실측: 82.2% → 100%) |
+| Phase 0 | `gc_arm_drivers` + `gc_motor_cli`: 모터별 구동/조회, 혼합 버스 시험, MKS 추종 방식 비교 | 6축 단일 버스 통신 확인 (1 Mbps): AK 3대 각 200 Hz, MKS 0x31 응답 100%(읽기만) / 94~98%(같은 MKS에 0xF5 직후 0x31). candleLight 전환으로 최대 지연 8.8 → 4.5 ms. 남은 누락은 MKS가 위치 명령 상태 응답을 송신 대기 중일 때 읽기 응답을 버리는 것(높은 ID일수록 심함) → **명령 응답(CanRsp) 끄면 응답률 100%** (MKS3 실측: 82.2% → 100%). **최종: candleLight + MKS 3대 CanRsp off → 6축 `--hold` 시험 전 모터 100%, 에러 0** ✅ |
 | Phase 1 | 관절 단위 액추에이터(mock/AK/MKS), `ArmDriver`(RX 스레드, 안전 검사), 시뮬레이션 버스, 단위 테스트 39개 | 완료 |
 | Phase 2 | `gc_arm_hardware` 플러그인, 관절별 실제/mock 선택, sim 버스 모드 | 코드 완료, ROS 환경 빌드·실기 확인 대기 |
 | Phase 3 | URDF + 컨트롤러 설정, RViz 관절 구동 | URDF·컨트롤러·launch 작성 완료 (DH 일치 수치 검증), 기구 실측 반영 대기 |
