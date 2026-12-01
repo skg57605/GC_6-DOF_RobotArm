@@ -6,6 +6,7 @@
 
 from dataclasses import dataclass, field
 import math
+import unicodedata
 from typing import Dict, List, Optional, Sequence, Tuple
 
 OK, WARN, CRIT, STALE = 0, 1, 2, 3
@@ -97,22 +98,44 @@ _COLORS = {OK: '\033[32m', WARN: '\033[33m', CRIT: '\033[31m', STALE: '\033[35m'
 _RESET = '\033[0m'
 
 
-def _fmt(value: Optional[float], width: int, prec: int) -> str:
+def display_width(text: str) -> int:
+    """터미널 표시 폭: 한글 등 전각 문자는 2칸."""
+    return sum(2 if unicodedata.east_asian_width(ch) in ('W', 'F') else 1 for ch in text)
+
+
+def _pad(text: str, width: int, right: bool = True) -> str:
+    gap = max(0, width - display_width(text))
+    return ' ' * gap + text if right else text + ' ' * gap
+
+
+def _num(value: Optional[float], prec: int) -> str:
     if value is None or (isinstance(value, float) and math.isnan(value)):
-        return '-'.rjust(width)
-    return f'{value:{width}.{prec}f}'
+        return '-'
+    return f'{value:.{prec}f}'
+
+
+# (머리글, 폭, 오른쪽 정렬)
+_COLUMNS = [('관절', 8, False), ('상태', 7, False), ('위치°', 9, True), ('속도°/s', 10, True),
+            ('전류A', 8, True), ('온도°C', 8, True), ('갱신Hz', 8, True), ('경과ms', 8, True)]
 
 
 def format_table(rows: List[dict], color: bool = True) -> str:
-    header = (f"{'관절':<8}{'상태':<7}{'위치°':>9}{'속도°/s':>9}{'전류A':>8}"
-              f"{'온도°C':>8}{'갱신Hz':>8}{'경과ms':>8}  비고")
-    lines = [header, '-' * 78]
+    header = ''.join(_pad(h, w, r) for h, w, r in _COLUMNS) + '  비고'
+    lines = [header, '-' * display_width(header)]
     for r in rows:
         lvl = LEVEL_NAMES[r['level']]
-        state = f"{_COLORS[r['level']]}{lvl:<7}{_RESET}" if color else f'{lvl:<7}'
-        lines.append(
-            f"{r['name']:<8}{state}"
-            f"{_fmt(r['position_deg'], 9, 2)}{_fmt(r['velocity_deg_s'], 9, 1)}"
-            f"{_fmt(r['current'], 8, 2)}{_fmt(r['temperature'], 8, 0)}"
-            f"{_fmt(r['rate_hz'], 8, 0)}{_fmt(r['age_ms'], 8, 0)}  {', '.join(r['reasons'])}")
+        state = _pad(lvl, _COLUMNS[1][1], False)
+        if color:
+            state = f"{_COLORS[r['level']]}{state}{_RESET}"
+        cells = [
+            _pad(r['name'], _COLUMNS[0][1], False),
+            state,
+            _pad(_num(r['position_deg'], 2), _COLUMNS[2][1]),
+            _pad(_num(r['velocity_deg_s'], 1), _COLUMNS[3][1]),
+            _pad(_num(r['current'], 2), _COLUMNS[4][1]),
+            _pad(_num(r['temperature'], 0), _COLUMNS[5][1]),
+            _pad(_num(r['rate_hz'], 0), _COLUMNS[6][1]),
+            _pad(_num(r['age_ms'], 0), _COLUMNS[7][1]),
+        ]
+        lines.append(''.join(cells) + '  ' + ', '.join(r['reasons']))
     return '\n'.join(lines)

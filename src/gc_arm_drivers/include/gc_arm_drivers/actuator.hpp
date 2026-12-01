@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -21,8 +22,10 @@ struct ActuatorState
   double position{0.0};     ///< [rad]
   double velocity{0.0};     ///< [rad/s]
   double effort{0.0};       ///< [Nm] (AK: kt 설정 시)
-  double current{0.0};      ///< [A]  (AK)
-  double temperature{0.0};  ///< [°C] (AK)
+  /// [A] AK만 보고. 보고하지 않는 액추에이터(MKS, mock)는 NaN = 값 없음
+  double current{std::numeric_limits<double>::quiet_NaN()};
+  /// [°C] AK만 보고. 보고하지 않는 액추에이터(MKS, mock)는 NaN = 값 없음
+  double temperature{std::numeric_limits<double>::quiet_NaN()};
   uint8_t error{0};         ///< 드라이버 에러 코드 (AK)
   bool valid{false};        ///< 피드백을 한 번이라도 받았는지
   SteadyClock::time_point stamp{};  ///< 마지막 피드백 수신 시각

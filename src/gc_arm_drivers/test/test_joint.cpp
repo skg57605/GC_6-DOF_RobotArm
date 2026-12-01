@@ -242,3 +242,12 @@ TEST(AkActuator, LookaheadShiftsCommandedPosition)
   const int32_t pos = static_cast<int32_t>(bytes::getBe32(&out[0].data[0]));
   EXPECT_NEAR(pos / 10000.0, conv::rad2deg(conv::jointToActuator(cfg, 0.65)), 1e-3);
 }
+
+TEST(ActuatorState, UnreportedCurrentAndTemperatureAreNaN)
+{
+  MksActuator m(j4Config());
+  EXPECT_TRUE(std::isnan(m.state().current));
+  EXPECT_TRUE(std::isnan(m.state().temperature));
+  MockActuator k(parseJointConfig("j", {}));
+  EXPECT_TRUE(std::isnan(k.state().temperature));
+}

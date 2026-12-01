@@ -48,3 +48,25 @@ def test_nan_values_are_ignored():
     m = HealthModel()
     m.update(['j'], [make([0, 0, 0, float('nan'), float('nan')])], now=0.0)
     assert m.rows(now=0.0)[0]['level'] == OK
+
+
+def test_columns_line_up_with_korean_headers():
+    from gc_arm_monitor.model import display_width
+    m = HealthModel()
+    for k in range(5):
+        m.update(['joint1', 'joint2'], [make([0.1, 0.0, 0.0, float('nan'), float('nan')]),
+                                        make([1.0, 0.2, 0.0, 1.25, 38.0])], now=k * 0.01)
+    lines = format_table(m.rows(now=0.04), color=False).splitlines()
+    header, row_mks, row_ak = lines[0], lines[2], lines[3]
+
+    def col_end(line, token):
+        # token이 끝나는 위치의 표시 폭
+        i = line.index(token) + len(token)
+        return display_width(line[:i])
+
+    # 온도 열: 머리글 '온도°C'의 끝과 값의 끝이 같은 칸에 정렬
+    assert col_end(header, '온도°C') == col_end(row_ak, '38')
+    # 갱신 열도 정렬 (100 Hz가 온도 열 밑에 오지 않음)
+    assert col_end(header, '갱신Hz') == col_end(row_ak, '100')
+    # MKS(전류·온도 없음)는 '-'로 표시
+    assert row_mks.split()[4:6] == ['-', '-']
