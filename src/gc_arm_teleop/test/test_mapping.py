@@ -50,3 +50,25 @@ def test_joy_deadzone_and_triggers():
     buttons[m.deadman_button] = 1
     t = joy_to_twist(axes, buttons, m)
     assert t[1] == 0.0 and t[2] == -1.0
+
+
+def test_wiggle_plan_relative_and_selected_only():
+    import math
+    from gc_arm_teleop.wiggle_plan import peak_velocity_deg_s, plan_wiggle
+    q0 = [0.1, 1.5, -1.5, 0.0, -1.0, 0.3]
+    active = [False, False, False, False, True, False]
+    pts = plan_wiggle(q0, active, amp_deg=5.0, leg_s=2.0, cycles=1)
+    assert [t for t, _ in pts] == [2.0, 4.0, 6.0, 8.0]
+    amp = math.radians(5.0)
+    assert abs(pts[0][1][4] - (-1.0 + amp)) < 1e-12
+    assert abs(pts[2][1][4] - (-1.0 - amp)) < 1e-12
+    assert pts[3][1] == q0                     # 마지막은 시작 위치로 복귀
+    assert all(p[1][1] == 1.5 for p in pts)    # 선택 안 한 관절은 고정
+    assert peak_velocity_deg_s(5.0, 2.0) == 3.75
+
+
+def test_wiggle_plan_rejects_bad_args():
+    import pytest
+    from gc_arm_teleop.wiggle_plan import plan_wiggle
+    with pytest.raises(ValueError):
+        plan_wiggle([0.0], [True], amp_deg=0.0, leg_s=1.0)

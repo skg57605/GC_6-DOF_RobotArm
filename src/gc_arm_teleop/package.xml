@@ -7,6 +7,7 @@
   <maintainer email="todo@example.com">skg57605</maintainer>
   <license>Apache-2.0</license>
 
+  <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>joy</exec_depend>
@@ -14,6 +15,7 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

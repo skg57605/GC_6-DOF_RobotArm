@@ -21,6 +21,7 @@ setup(
         'console_scripts': [
             'keyboard_jog = gc_arm_teleop.keyboard_jog:main',
             'joy_jog = gc_arm_teleop.joy_jog:main',
+            'wiggle = gc_arm_teleop.wiggle:main',
         ],
     },
 )
