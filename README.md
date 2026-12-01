@@ -15,6 +15,18 @@ CubeMars AK45 + MKS SERVO42D/57D를 하나의 CAN 버스로 구동하는 6축 �
 | `gc_arm_teleop` | 키보드·게임패드 조그 (MoveIt Servo 입력) | rclpy |
 | `gc_arm_moveit_config` | SRDF(그룹·자세·충돌 제외), KDL, OMPL, 컨트롤러 연동, MoveIt launch | MoveIt 2 |
 
+## 작업 환경 (재부팅 후에도 그대로)
+
+`~/.bashrc`에 **이 한 줄만** 넣습니다. 다른 워크스페이스(예: `~/ros_ws`)를 source하는 줄이 있다면 이 줄보다 위에 두거나 지웁니다.
+```bash
+source ~/GC_6-DOF_RobotArm/scripts/gc_arm_env.bash
+```
+새 터미널에서 바로 쓸 수 있는 명령:
+- `gc_build` — 빌드 후 환경 다시 불러오기 (`gc_build --packages-select gc_arm_drivers`처럼 인자 전달 가능)
+- `gc_can_up` — CAN 올리기 (candleLight면 비트레이트 설정, slcan이면 `slcand` 자동 실행)
+- `gc_check` — 지금 실행되는 패키지가 이 저장소의 것인지, can0 상태 확인
+- `gc_cd` — 저장소로 이동
+
 ## 빌드
 
 ```bash
