@@ -264,7 +264,11 @@ bool ArmDriver::read(std::vector<ActuatorState> & states, std::string * error)
       os << c.name << ": 피드백 타임아웃(" << static_cast<int>(age * 1000) << " ms) ";
       ok = false;
     }
-    if (states[i].error == MksActuator::kEncoderJumpError && c.type == ActuatorType::Mks) {
+    if (states[i].error == AkServoActuator::kSingleTurnError && c.type == ActuatorType::AkServo) {
+      os << c.name << ": AK 피드백이 360°에서 되돌아감 = Single-turn 모드 (Multi-turn은 전원 재투입 시 초기화됨 → "
+         << "AK Config UI에서 Multi Mode 설정 후 재기동) ";
+      ok = false;
+    } else if (states[i].error == MksActuator::kEncoderJumpError && c.type == ActuatorType::Mks) {
       os << c.name << ": MKS 엔코더 급변 (드라이버 리셋/전원 순단 의심 → 위치 기준 상실, 시작 자세에서 재기동 필요) ";
       ok = false;
     } else if (states[i].error != 0) {

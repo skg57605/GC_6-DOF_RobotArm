@@ -101,6 +101,9 @@ public:
   /// 마지막으로 보낸 명령을 다시 보냄 (명령이 없었으면 현재 위치 유지 명령)
   void holdFrames(std::vector<CanFrame> & out) override;
 
+  /// 피드백 360° 되돌림 감지(Single-turn 모드) 에러 코드. 한 번 발생하면 재구성 전까지 유지
+  static constexpr uint8_t kSingleTurnError = 0xE2;
+
   /// 시험/로그용: 모터 기준 연속 각도 [deg], 선택된 회전 보정 [deg]
   double motorAngleDeg() const;
   double turnOffsetDeg() const;
@@ -111,6 +114,7 @@ private:
   double unwrapped_deg_{0.0};   // 모터 기준 연속 각도
   double turn_offset_deg_{0.0}; // 360° 배수
   std::optional<CanFrame> last_command_;
+  bool single_turn_detected_{false};
 };
 
 /// MKS SERVO42D/57D. 명령 = 0xF5 절대위치(축 좌표), 상태 = 0x31 폴링 + 위치 미분 속도

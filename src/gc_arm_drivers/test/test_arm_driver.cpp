@@ -190,11 +190,11 @@ TEST(ArmDriver, ActivateFailsWhenMotorMissing)
 namespace
 {
 
-std::vector<JointConfig> akOnly(bool with_reference)
+std::vector<JointConfig> akOnly(bool with_reference, bool require_multi_turn = false)
 {
   std::map<std::string, std::string> p = {
     {"type", "ak_servo"}, {"can_id", "101"}, {"ratio", "4"}, {"ak_internal_ratio", "36"},
-    {"max_velocity", "3.0"}};
+    {"max_velocity", "3.0"}, {"ak_require_multi_turn", require_multi_turn ? "true" : "false"}};
   if (with_reference) {
     p["startup_reference"] = std::to_string(M_PI / 2);  // 기준 자세: 관절 90°
   }
@@ -468,6 +468,43 @@ TEST(MksReset, NormalFastMotionIsNotAJump)
   ASSERT_TRUE(d.activate(&err)) << err;
   runLoop(d, {0, 0, 0, 1.5, 0, 0}, 1500ms);   // 최대 속도로 이동
   runLoop(d, {0, 0, 0, -1.5, 0, 0}, 2500ms);  // 반대 방향 최대 속도
+  std::vector<ActuatorState> st;
+  EXPECT_TRUE(d.read(st, &err)) << err;
+}
+
+// ---- AK Single-turn 모드 감지 (실기: Multi-turn 설정이 전원 재투입 시 초기화) ----
+
+TEST(AkSingleTurn, WrapInFeedbackStopsByDefault)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), akOnly(false, true), &err)) << err;
+  d.simulatedBus()->setAkWrapFeedback(true);
+  d.simulatedBus()->setAkPosition(101, 350.0);
+  std::this_thread::sleep_for(30ms);
+  ASSERT_TRUE(d.activate(&err)) << err;
+  std::vector<double> pos = {350.0 / 4 * M_PI / 180 + 0.1}, vel = {std::nan("")};  // 360 넘는 쪽으로
+  std::vector<ActuatorState> st;
+  bool failed = false;
+  for (int i = 0; i < 200 && !failed; ++i) {
+    d.write(pos, vel, &err);
+    std::this_thread::sleep_for(10ms);
+    failed = !d.read(st, &err);
+  }
+  EXPECT_TRUE(failed);
+  EXPECT_NE(err.find("Single-turn"), std::string::npos) << err;
+}
+
+TEST(AkSingleTurn, NoWrapNoError)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), akOnly(false, true), &err)) << err;
+  d.simulatedBus()->setAkWrapFeedback(true);
+  d.simulatedBus()->setAkPosition(101, 100.0);
+  std::this_thread::sleep_for(30ms);
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 30.0 * M_PI / 180, 1500ms);  // 100° → 120° (경계 안)
   std::vector<ActuatorState> st;
   EXPECT_TRUE(d.read(st, &err)) << err;
 }

@@ -49,6 +49,10 @@ struct JointConfig
   /// 이 값에 가장 가까운 회전수(360° 배수)를 선택한다. 실제 자세가 기준에서
   /// ±180°/ratio 이내여야 올바르게 결정된다. 미설정이면 보정 없음(피드백 값 그대로).
   std::optional<double> startup_reference;
+  /// true(기본): 피드백이 360°에서 되돌아가면(= 모터가 Single-turn 모드) 오류로 정지.
+  /// AK는 Multi-turn 설정이 전원 재투입 시 유지되지 않음(실기 확인) → Single 모드에서는 0/360 경계를
+  /// 넘는 위치 명령이 반대 방향(긴 쪽)으로 실행되므로 위험. 한 바퀴 안에서만 쓰는 시험에서만 false
+  bool ak_require_multi_turn{true};
 
   // MKS
   uint16_t mks_max_rpm{1000};  ///< 모터축 최대 rpm (≤ 3000)
@@ -67,7 +71,7 @@ struct JointConfig
 ///
 /// 키: type(mock|ak_servo|mks), can_id, ratio, direction, offset, min_position, max_position,
 ///     max_velocity, velocity_margin, min_velocity_fraction, catchup_gain, command_lookahead,
-///     ak_pole_pairs, ak_internal_ratio, ak_accel, ak_torque_constant, startup_reference,
+///     ak_pole_pairs, ak_internal_ratio, ak_accel, ak_torque_constant, startup_reference, ak_require_multi_turn,
 ///     mks_max_rpm, mks_acc, mks_encoder_sign, velocity_filter, feedback_timeout, max_temperature
 JointConfig parseJointConfig(const std::string & name, const std::map<std::string, std::string> & params);
 

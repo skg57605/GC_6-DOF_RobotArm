@@ -41,7 +41,7 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
   static const std::set<std::string> known = {
     "type", "can_id", "ratio", "direction", "offset", "min_position", "max_position",
     "max_velocity", "velocity_margin", "min_velocity_fraction", "catchup_gain", "command_lookahead", "ak_pole_pairs",
-    "ak_internal_ratio", "ak_accel", "ak_torque_constant", "startup_reference", "mks_max_rpm", "mks_acc", "mks_encoder_sign",
+    "ak_internal_ratio", "ak_accel", "ak_torque_constant", "startup_reference", "ak_require_multi_turn", "mks_max_rpm", "mks_acc", "mks_encoder_sign",
     "velocity_filter", "feedback_timeout", "max_temperature"};
 
   JointConfig c;
@@ -84,6 +84,15 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
   num("ak_internal_ratio", c.ak_internal_ratio);
   num("ak_accel", c.ak_accel_erpm_s2);
   num("ak_torque_constant", c.ak_torque_constant);
+  if (auto it = params.find("ak_require_multi_turn"); it != params.end()) {
+    if (it->second == "true" || it->second == "1" || it->second == "True") {
+      c.ak_require_multi_turn = true;
+    } else if (it->second == "false" || it->second == "0" || it->second == "False") {
+      c.ak_require_multi_turn = false;
+    } else {
+      throw std::invalid_argument(name + ": ak_require_multi_turn은 true/false");
+    }
+  }
   if (params.count("startup_reference")) {
     double ref = 0.0;
     num("startup_reference", ref);

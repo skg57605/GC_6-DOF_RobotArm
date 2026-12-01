@@ -82,6 +82,10 @@ bool AkServoActuator::handleFrame(const CanFrame & frame, SteadyClock::time_poin
     have_raw_ = true;
   } else {
     double d = fb->position_deg - last_raw_deg_;
+    if (std::fabs(d) > 180.0) {
+      // 값이 한 번에 180° 넘게 바뀜 = 360° 되돌림 (Multi-turn에서는 발생하지 않음)
+      if (config_.ak_require_multi_turn) {single_turn_detected_ = true;}
+    }
     if (d > 180.0) {d -= 360.0;}
     if (d < -180.0) {d += 360.0;}
     unwrapped_deg_ += d;
@@ -92,7 +96,7 @@ bool AkServoActuator::handleFrame(const CanFrame & frame, SteadyClock::time_poin
   state_.current = fb->current_a;
   state_.effort = config_.direction * fb->current_a * config_.ak_torque_constant * config_.ratio;
   state_.temperature = fb->temperature_c;
-  state_.error = fb->error;
+  state_.error = fb->error != 0 ? fb->error : (single_turn_detected_ ? kSingleTurnError : 0);
   state_.valid = true;
   state_.stamp = now;
   return true;
