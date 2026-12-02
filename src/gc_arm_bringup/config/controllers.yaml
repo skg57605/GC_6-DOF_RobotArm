@@ -27,6 +27,9 @@ arm_controller:
     state_publish_rate: 50.0
     action_monitor_rate: 20.0
     allow_partial_joints_goal: false
+    # MoveIt Servo는 속도가 실린 1점 궤적을 100 Hz로 보냄 → 끝점 속도 ≠ 0을 허용해야 조그 가능
+    # (입력이 끊기면 Servo가 속도 0 궤적으로 정지, MoveIt 계획 궤적은 원래 끝점 속도 0)
+    allow_nonzero_velocity_at_trajectory_end: true
     constraints:
       stopped_velocity_tolerance: 0.05
       goal_time: 1.0
