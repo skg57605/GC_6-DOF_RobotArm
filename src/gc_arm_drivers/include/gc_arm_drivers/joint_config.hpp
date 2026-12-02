@@ -9,11 +9,13 @@
 namespace gc_arm
 {
 
-/// AK 제어 방식
-enum class AkControl
+/// 관절 제어 방식 (AK·MKS 공통)
+enum class ControlMode
 {
-  Position,  ///< 모터 위치-속도 루프(mode 6). Multi-turn 모드 필요 (전원 재투입 시 초기화됨)
-  Velocity,  ///< 모터 속도 루프(mode 3) + PC 위치 루프. Single 모드 그대로 사용 (회전수는 PC가 이어 붙임)
+  /// 모터 자체 위치 명령. AK: 위치-속도 루프(mode 6, Multi-turn 필요), MKS: 0xF5 절대위치(연속 송신 시 끊김)
+  Position,
+  /// 모터 속도 명령 + 드라이버(PC) 위치 루프. AK: mode 3, MKS: 0xF6
+  Velocity,
 };
 
 enum class ActuatorType
@@ -46,6 +48,15 @@ struct JointConfig
   /// 모터의 추종 지연을 상쇄 (gc_motor_cli sweep의 '지연' 값 참고). 0 = 사용 안 함
   double command_lookahead{0.0};
 
+  // 제어 방식 (AK·MKS 공통)
+  /// Velocity: 속도 = 속도 명령 + velocity_kp × 위치 오차 (관절 기준), max_velocity·velocity_accel로 제한.
+  ///  AK는 Multi-turn 설정 불필요(92 Multi 전환 명령은 모터를 고속 회전시킴 — 실기 확인),
+  ///  MKS는 0xF5 연속 송신 시의 "가다 서다" 끊김이 없음
+  ControlMode control{ControlMode::Position};
+  double velocity_kp{8.0};      ///< [1/s] 위치 오차 → 속도 이득
+  double velocity_accel{6.0};   ///< [rad/s²] 관절 속도 명령 변화율 상한
+  double velocity_deadband{0.0015};  ///< [rad] 속도 명령 없이 오차가 이 이내면 속도 0 (떨림 방지)
+
   // CubeMars AK
   double ak_pole_pairs{14.0};       ///< 극쌍수 (상위 프로그램/데이터시트로 확인)
   double ak_internal_ratio{36.0};   ///< 내장 감속비 (AK45-36: 36, AK45-10: 10)
@@ -60,19 +71,15 @@ struct JointConfig
   /// AK는 Multi-turn 설정이 전원 재투입 시 유지되지 않음(실기 확인) → Single 모드에서는 0/360 경계를
   /// 넘는 위치 명령이 반대 방향(긴 쪽)으로 실행되므로 위험. 한 바퀴 안에서만 쓰는 시험에서만 false
   bool ak_require_multi_turn{true};
-  /// Velocity: 속도 = 속도 명령 + ak_velocity_kp × 위치 오차 (관절 기준), max_velocity·ak_velocity_accel로 제한.
-  /// 모터 Multi-turn 설정이 필요 없음 (92 Multi 전환 명령은 모터를 고속 회전시킴 — 실기 확인)
-  AkControl ak_control{AkControl::Position};
-  double ak_velocity_kp{8.0};      ///< [1/s] 위치 오차 → 속도 이득
-  double ak_velocity_accel{6.0};   ///< [rad/s²] 관절 속도 명령 변화율 상한
-  double ak_velocity_deadband{0.0015};  ///< [rad] 속도 명령 없이 오차가 이 이내면 속도 0 (떨림 방지)
-
   // MKS
   uint16_t mks_max_rpm{1000};  ///< 모터축 최대 rpm (≤ 3000)
   uint8_t mks_acc{0};          ///< 0xF5 가속도 파라미터 (0 = 가감속 없음)
   /// 엔코더(0x31) 부호를 위치 명령(0xF4/0xF5) 좌표에 맞추는 계수 (+1 / -1).
   /// 실측: 드라이버 Dir 설정에 따라 명령과 엔코더 부호가 반대일 수 있음 → gc_motor_cli mks <id> signcheck
   int mks_encoder_sign{1};
+  /// 속도 명령(0xF6) +rpm일 때 엔코더(0x31 원시값)가 증가하면 +1, 감소하면 -1.
+  /// 실측 J1: +rpm → 엔코더 감소(-1). gc_motor_cli mks <id> signcheck가 함께 출력. Velocity 제어에 필수
+  int mks_speed_sign{1};
   double velocity_filter{0.3}; ///< 위치 미분 속도 1차 저역통과 계수 (0~1)
 
   // 안전
@@ -85,11 +92,11 @@ struct JointConfig
 /// 키: type(mock|ak_servo|mks), can_id, ratio, direction, offset, min_position, max_position,
 ///     max_velocity, velocity_margin, min_velocity_fraction, catchup_gain, command_lookahead,
 ///     ak_pole_pairs, ak_internal_ratio, ak_accel, ak_torque_constant, startup_reference, ak_require_multi_turn,
-///     ak_control(position|velocity), ak_velocity_kp, ak_velocity_accel, ak_velocity_deadband,
-///     mks_max_rpm, mks_acc, mks_encoder_sign, velocity_filter, feedback_timeout, max_temperature
+///     control(position|velocity), velocity_kp, velocity_accel, velocity_deadband,
+///     mks_max_rpm, mks_acc, mks_encoder_sign, mks_speed_sign, velocity_filter, feedback_timeout, max_temperature
 JointConfig parseJointConfig(const std::string & name, const std::map<std::string, std::string> & params);
 
 const char * toString(ActuatorType type);
-const char * toString(AkControl control);
+const char * toString(ControlMode control);
 
 }  // namespace gc_arm

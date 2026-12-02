@@ -149,12 +149,12 @@ candump -tz can0
   - VESC CAN 전달 패킷 8(`(8<<8)|id`, data `00 00 5C 00 00 00 00`)로도 모터가 처리함
   - 그러나 전환 순간 모터가 **약 -22000 ERPM(출력축 약 265°/s)으로 회전**, 1 s 타임아웃까지 계속 돎 (GUI에서도 동일)
   - → 자동 전환·GUI 전환 모두 실기 운용 금지
-- **채택: `ak_control: velocity`** — 모터에는 속도 명령(mode 3)만 송신, 위치 루프는 드라이버
-  - 속도 = 속도 명령 + kp × (목표 - 현재), |속도| ≤ max_velocity, 가속 ≤ ak_velocity_accel
+- **채택: `control: velocity`** — 모터에는 속도 명령(mode 3)만 송신, 위치 루프는 드라이버
+  - 속도 = 속도 명령 + kp × (목표 - 현재), |속도| ≤ max_velocity, 가속 ≤ velocity_accel
   - 피드백 되돌림은 드라이버가 이어 붙임 (Single 그대로, 0xE2 검사 생략)
   - 정지/비활성화 시 유지 스레드가 같은 법칙으로 마지막 목표 유지 (피드백 끊기면 속도 0)
   - 현장 확인: `gc_motor_cli ak <id> vmove <연속deg>`
-- `ak_control: position`은 Multi 모드 전제 (Single이면 0xE2로 정지)
+- `control: position`은 Multi 모드 전제 (Single이면 0xE2로 정지)
 
 ### 3.00 MKS 실기 확인 결과 (J4, 42D)
 
@@ -222,8 +222,8 @@ GC_6-DOF_RobotArm/          ← 저장소 루트 = colcon 워크스페이스
 
 ### 4.4 미결 설계 이슈
 
-- MKS 관절 명령 방식: 절대위치 명령(0xF5)은 내부 가감속 프로파일이 있어 고주기 스트리밍 시 끊김 가능
-  → **속도 모드(0xF6) + 외부 위치 루프** 방식과 비교 시험 필요
+- ~~MKS 관절 명령 방식~~ → 해결: 0xF5 연속 송신 시 실기 조그에서 "가다 서다" 끊김 확인 →
+  **속도 모드(0xF6) + PC 위치 루프(`control: velocity`)로 AK와 통일**. `mks_speed_sign` 실측 필요
 - 직결 스테퍼(J1 57D)의 토크 여유 확인 (팔 전체 관성 부하)
 
 ---
@@ -233,7 +233,7 @@ GC_6-DOF_RobotArm/          ← 저장소 루트 = colcon 워크스페이스
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | Phase 0 | `gc_arm_drivers` + `gc_motor_cli`: 모터별 구동/조회, 혼합 버스 시험, MKS 추종 방식 비교 | 6축 단일 버스 통신 확인 (1 Mbps): AK 3대 각 200 Hz, MKS 0x31 응답 100%(읽기만) / 94~98%(같은 MKS에 0xF5 직후 0x31). candleLight 전환으로 최대 지연 8.8 → 4.5 ms. 남은 누락은 MKS가 위치 명령 상태 응답을 송신 대기 중일 때 읽기 응답을 버리는 것(높은 ID일수록 심함) → **명령 응답(CanRsp) 끄면 응답률 100%** (MKS3 실측: 82.2% → 100%). **최종: candleLight + MKS 3대 CanRsp off → 6축 `--hold` 시험 전 모터 100%, 에러 0** ✅ |
-| Phase 1 | 관절 단위 액추에이터(mock/AK/MKS), `ArmDriver`(RX 스레드, 안전 검사, 유지 스레드), 시뮬레이션 버스 | 완료 (드라이버 테스트 66개). **AK 속도 루프 + PC 위치 루프(`ak_control: velocity`) 추가 — 실기 J2 Single 모드에서 360° 경계 통과·정지 오차 0.0° 확인** ✅ |
+| Phase 1 | 관절 단위 액추에이터(mock/AK/MKS), `ArmDriver`(RX 스레드, 안전 검사, 유지 스레드), 시뮬레이션 버스 | 완료 (드라이버 테스트 66개). **AK 속도 루프 + PC 위치 루프(`control: velocity`) 추가 — 실기 J2 Single 모드에서 360° 경계 통과·정지 오차 0.0° 확인** ✅ |
 | Phase 2 | `gc_arm_hardware` 플러그인, 관절별 실제/mock 선택, sim 버스 모드 | 실기 6축 기동 확인 (기동 범위 검사·시작 자세 회전 보정 동작) ✅ |
 | Phase 3 | URDF + 컨트롤러 설정, RViz 관절 구동 | 완료. 영점: J5 실측 반영, **J2·J3 offset 미측정** (J2 상완 미조립), J1·J4·J6은 전원 투입 자세 = 영점 |
 | Phase 4 | MoveIt 2 설정, 플래닝 및 실기 궤적 실행 | mock 동작 확인, CAD 메시·충돌 형상·작업대 적용. **실기 MoveIt Servo 키보드 조그 동작 확인 (J3·J4 조립 상태)** ✅ — 실기 Plan & Execute는 영점 측정 후 |

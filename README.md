@@ -121,17 +121,19 @@ python3 src/gc_arm_description/scripts/compute_collision_matrix.py /tmp/gc_arm.u
     전원 투입 시 실제 자세가 ready에서 J2 ±45°, J3 ±90°, J5 ±70° 이내여야 함
 - 피드백 타임아웃(기본 100 ms), AK 드라이버 에러 코드, AK 과열(기본 80 °C), CAN BUS-OFF → `read()` 오류
   → controller_manager가 컨트롤러를 정지
-- **MKS 엔코더 부호**: 위치 명령(0xF4/0xF5)과 엔코더(0x31) 부호가 반대일 수 있음(J4 실측).
-  `gc_motor_cli mks <id> signcheck`로 확인해 `mks_encoder_sign`에 입력. 미설정 MKS 관절은 기동 거부
+- **MKS 엔코더·속도 부호**: 위치 명령(0xF4/0xF5)과 엔코더(0x31) 부호(J4 실측), 속도 명령(0xF6)과 엔코더 부호(J1 실측)가 반대일 수 있음.
+  `gc_motor_cli mks <id> signcheck`로 확인해 `mks_encoder_sign`, `mks_speed_sign`에 입력. 미설정 MKS 관절은 기동 거부
   (부호가 틀리면 활성화 직후 거울 위치로 이동)
 - **MKS는 전원 투입 시 엔코더가 0** → 전원 투입 자세가 영점. MKS 관절은 항상 시작/종료 자세에서 전원을 켤 것.
   운용 중 MKS 리셋은 엔코더 급변으로 감지해 정지
-- **AK 제어 = 속도 루프 + PC 위치 루프 (`ak_control: velocity`, 기본 설정)**:
-  모터에는 속도 명령(mode 3)만 보내고, 위치는 드라이버가 피드백을 이어 붙여 계산한다 → 모터 Single 모드 그대로 사용.
-  - ⚠️ **AK Config UI의 Multi Mode 전환(UART 92) 금지**: 전환 순간 모터가 최고속(약 22000 ERPM)으로 회전함(실기 확인).
-    CAN 전달(`gc_motor_cli ak <id> comm 92`)도 같음
-  - `ak_control: position`(모터 위치 루프)은 Multi 모드가 필요하며, Single에서는 0/360° 경계에서 드라이버가 정지시킨다(0xE2)
-  - 현장 시험: `gc_motor_cli ak <id> vmove <연속deg>` (360° 경계 통과 확인용)
+- **관절 제어 = 모터 속도 명령 + PC 위치 루프 (`control: velocity`, AK·MKS 공통 기본 설정)**:
+  속도 = 궤적 속도 + `velocity_kp` × 위치 오차, `max_velocity_deg_s`·`velocity_accel_deg_s2`로 제한.
+  - AK: 속도 명령(mode 3) → 모터 Single 모드 그대로 사용 (회전수는 드라이버가 이어 붙임)
+  - MKS: 0xF6 → 0xF5 연속 송신 때의 "가다 서다" 끊김 없음. **`mks_speed_sign` 필수** (`gc_motor_cli mks <id> signcheck`가 출력)
+  - 비활성화·오류 시 그 자리에서 정지 후 유지 스레드가 위치 유지. 종료(cleanup) 시 MKS에 속도 0 송신
+  - ⚠️ MKS는 마지막 속도를 계속 유지 → 프로세스 강제 종료·USB 단선 시 움직이던 속도로 계속 돌 수 있음 (하드웨어 E-stop 필수)
+  - ⚠️ **AK Config UI의 Multi Mode 전환(UART 92) 금지**: 전환 순간 모터가 최고속(약 22000 ERPM)으로 회전함(실기 확인)
+  - 현장 시험: `gc_motor_cli ak <id> vmove <연속deg>`, `gc_motor_cli mks <id> vmove <deg> --speed_sign ±1`
 - **MKS 명령 응답(CanRsp) 끄기**: `gc_motor_cli mks <id> set-response 0 0 --yes`. 켜 두면 엔코더 읽기 응답이 10~20% 누락됨
 - **가동범위 밖에서 시작하면 기동 거부** (첫 명령이 범위 끝으로 클램프되어 크게 움직이는 것 방지)
 - 명령 위치는 `joints.yaml`의 가동범위로 클램프, 모터 속도는 `max_velocity_deg_s` 이내로 제한

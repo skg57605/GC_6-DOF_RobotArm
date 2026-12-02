@@ -24,6 +24,8 @@
 
 # MKS 확인 결과: 위치 명령(0xF4/0xF5)과 엔코더(0x31) 부호가 반대일 수 있음(J4 실측) → mks_encoder_sign 필수.
 #   부호가 틀리면 활성화 직후 모터가 거울 위치로 이동함. 각 MKS마다 gc_motor_cli mks <id> signcheck로 확인.
+# MKS 속도 제어(control: velocity): 0xF6 방향도 엔코더와 반대일 수 있음(J1 실측) → mks_speed_sign 필수.
+#   signcheck가 mks_encoder_sign과 mks_speed_sign을 함께 출력. 미설정이면 기동 거부.
 # MKS는 전원 투입 시 엔코더(0x31, 0x30 모두)가 0으로 초기화됨(실기 확인) → 전원 투입 자세 = 영점.
 #   MKS 관절의 offset_deg = 시작/종료(park) 자세의 관절 각도로 두고, 항상 그 자세에서 전원 투입.
 #   (장기: 리밋 스위치 + MKS 내장 호밍) 운용 중 드라이버 리셋은 엔코더 급변으로 감지해 정지.
@@ -56,7 +58,11 @@ joints:
     effort_nm: 2.0
     mks_max_rpm: 600
     mks_acc: 0
+    control: velocity             # 0xF6 속도 + PC 위치 루프 (0xF5 연속 송신의 끊김 없음). position = 0xF5 절대위치
+    velocity_kp: 8.0
+    velocity_accel_deg_s2: 300.0
     mks_encoder_sign: 1           # 실측 signcheck: +10° → +9.4~9.95° (부호 같음)
+    # mks_speed_sign: -1          # TODO signcheck로 확인 후 주석 해제 (과거 실측: +rpm → 엔코더 감소 = -1 예상)
 
   joint2:                      # 어깨 — AK45-36 + 외부 4:1
     enabled: false
@@ -73,9 +79,9 @@ joints:
     ak_pole_pairs: 14          # 확인 (AK Config UI)
     ak_internal_ratio: 36      # 확인 (Gear Param Ratio 36), Single 그대로(Multi 전환 금지: 92 명령 시 고속 회전), ID 101 / 1Mbps / Fdb 200 Hz
     startup_reference_deg: 90.0    # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
-    ak_control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
-    ak_velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
-    ak_velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
+    control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
+    velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
+    velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
     ak_accel: 30000            # ERPM/s
     ak_torque_constant: 0.0    # 출력축 Nm/A, 0 = 미설정
 
@@ -94,9 +100,9 @@ joints:
     ak_pole_pairs: 14          # 확인 (AK Config UI)
     ak_internal_ratio: 36      # 확인 (Gear Param Ratio 36), Single 그대로(Multi 전환 금지), ID 102 / 1Mbps / Fdb 200 Hz
     startup_reference_deg: -90.0   # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
-    ak_control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
-    ak_velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
-    ak_velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
+    control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
+    velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
+    velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
     ak_accel: 30000
     ak_torque_constant: 0.0
 
@@ -114,7 +120,11 @@ joints:
     effort_nm: 5.0
     mks_max_rpm: 600
     mks_acc: 0
+    control: velocity             # 0xF6 속도 + PC 위치 루프 (0xF5 연속 송신의 끊김 없음). position = 0xF5 절대위치
+    velocity_kp: 8.0
+    velocity_accel_deg_s2: 300.0
     mks_encoder_sign: -1          # 실측: 0xF4 +20° → 엔코더 -20°, 0xF5 -10° → 엔코더 +9.9°
+    # mks_speed_sign: 1           # TODO signcheck로 확인 후 주석 해제 (미설정이면 기동 거부)
 
   joint5:                      # 손목 굽힘 — AK45-10 + 외부 18/7
     enabled: false
@@ -131,9 +141,9 @@ joints:
     ak_pole_pairs: 14          # 확인 (AK Config UI)
     ak_internal_ratio: 10      # 확인 (Gear Param Ratio 10)
     startup_reference_deg: -90.0   # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
-    ak_control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
-    ak_velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
-    ak_velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
+    control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
+    velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
+    velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
     ak_accel: 30000
     ak_torque_constant: 0.0
 
@@ -151,4 +161,8 @@ joints:
     effort_nm: 0.4
     mks_max_rpm: 600
     mks_acc: 0
+    control: velocity             # 0xF6 속도 + PC 위치 루프 (0xF5 연속 송신의 끊김 없음). position = 0xF5 절대위치
+    velocity_kp: 8.0
+    velocity_accel_deg_s2: 300.0
     mks_encoder_sign: 1           # 실측 signcheck: +10° → +10.55° (부호 같음)
+    # mks_speed_sign: 1           # TODO signcheck로 확인 후 주석 해제 (미설정이면 기동 거부)

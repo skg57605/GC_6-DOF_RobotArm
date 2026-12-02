@@ -909,6 +909,31 @@ int mksSignCheck(SocketCan & bus, uint16_t id, const Args & a)
   const int sign = d > 0 ? 1 : -1;
   std::printf("결과: 명령과 엔코더 부호가 %s → joints.yaml 해당 관절에  mks_encoder_sign: %d\n",
     sign > 0 ? "같음" : "반대", sign);
+
+  // 속도 명령(0xF6) 방향: +rpm으로 잠깐 돌려 엔코더 증감 확인 후 원위치
+  const int test_rpm = static_cast<int>(a.num("speed_rpm", 5));
+  std::this_thread::sleep_for(milliseconds(200));
+  auto s0 = mksReadEncoder(bus, id, timeout);
+  if (!s0) {std::fprintf(stderr, "엔코더 읽기 실패\n"); return 1;}
+  std::printf("속도 명령 +%d rpm 0.4 s → 엔코더 변화 확인\n", test_rpm);
+  sendFrame(bus, mks::makeSpeed(id, test_rpm, 0));
+  std::this_thread::sleep_for(milliseconds(400));
+  sendFrame(bus, mks::makeSpeed(id, 0, 0));
+  std::this_thread::sleep_for(milliseconds(300));
+  auto s1 = mksReadEncoder(bus, id, timeout);
+  if (!s1) {std::fprintf(stderr, "엔코더 읽기 실패\n"); return 1;}
+  const double ds = mks::countsToDeg(*s1 - *s0);
+  // 원위치 (위치 명령 좌표 = 엔코더 × sign)
+  const int32_t back = static_cast<int32_t>(-sign * (*s1 - *s0));
+  mksTransact(bus, mks::makePosRelAxis(id, rpm, 50, back), timeout);
+  wait_stop();
+  std::printf("엔코더 변화 %+.2f deg (기대 크기 약 %.1f deg)\n", ds, test_rpm * 6.0 * 0.4);
+  if (std::fabs(ds) < 0.5) {
+    std::fprintf(stderr, "속도 명령에 거의 움직이지 않음 → 판정 보류 (enable/전류/모드 확인)\n");
+    return 2;
+  }
+  std::printf("결과: +rpm에 엔코더 %s → joints.yaml 해당 관절에  mks_speed_sign: %d\n",
+    ds > 0 ? "증가" : "감소", ds > 0 ? 1 : -1);
   return 0;
 }
 
@@ -996,6 +1021,94 @@ int mksStep(SocketCan & bus, uint16_t id, const Args & a)
   return 0;
 }
 
+/// 속도 명령(0xF6) + PC 위치 루프로 이동 (ROS 속도 제어와 같은 방식). 위치는 엔코더(0x31) 기준 모터축 deg
+int mksVmove(SocketCan & bus, uint16_t id, const Args & a)
+{
+  if (a.pos.size() < 4 || !a.has("speed_sign")) {
+    std::fprintf(stderr,
+      "사용법: mks <id> vmove <목표deg(엔코더 기준 모터축)> --speed_sign ±1 [--kp 8] [--vmax 360] [--acc 1440]\n"
+      "                      [--tol 0.5] [--rate 100] [--timeout_s 20] [--hold 초] [--max_rpm 300]\n"
+      "  --speed_sign: signcheck 결과의 mks_speed_sign (틀리면 반대로 폭주 → 보호가 멈춤)\n"
+      "  보호: 엔코더 응답 0.3 s 끊김, 오차가 0.3 s 동안 커지기만 함(방향 오류), 목표 거리 + 30° 초과 → 정지\n");
+    return 1;
+  }
+  const double target = std::stod(a.pos[3]);
+  const int speed_sign = a.num("speed_sign", 1) < 0 ? -1 : 1;
+  const double kp = a.num("kp", 8.0);
+  const double vmax = a.num("vmax", 360.0);   // 모터축 deg/s
+  const double acc = a.num("acc", 1440.0);    // 모터축 deg/s²
+  const double tol = a.num("tol", 0.5);
+  const double rate = a.num("rate", 100.0);
+  const double timeout_s = a.num("timeout_s", 20.0);
+  const double hold_s = a.num("hold", 0.0);
+  const int max_rpm = static_cast<int>(a.num("max_rpm", 300));
+
+  auto c0 = mksReadEncoder(bus, id, milliseconds(200));
+  if (!c0) {std::fprintf(stderr, "MKS id=%u 엔코더 응답 없음\n", id); return 1;}
+  mksTransact(bus, mks::makeEnable(id, true), milliseconds(200));
+  double pos = mks::countsToDeg(*c0);
+  const double start = pos;
+  std::printf("시작 %.2f deg → 목표 %.2f deg (이동 %+.2f), kp %.1f, vmax %.0f deg/s, speed_sign %+d\n",
+    start, target, target - start, kp, vmax, speed_sign);
+
+  auto stop = [&](const char * why) {
+      for (int i = 0; i < 3; ++i) {sendFrame(bus, mks::makeSpeed(id, 0, 0));}
+      std::fprintf(stderr, "⛔ 중단: %s — 속도 0. pos=%.2f deg\n", why, pos);
+      return 3;
+    };
+  const auto dt = std::chrono::duration_cast<Clock::duration>(duration<double>(1.0 / rate));
+  const auto t0 = Clock::now();
+  auto last_rx = Clock::now();
+  std::optional<Clock::time_point> reached_at;
+  double v_cmd = 0.0, next_print = 0.0;
+  double worst_err = std::fabs(target - start);
+  std::optional<Clock::time_point> growing_since;
+  auto next = Clock::now();
+  while (!g_stop) {
+    const double t = secondsSince(t0);
+    if (auto c = mksReadEncoder(bus, id, milliseconds(8))) {
+      pos = mks::countsToDeg(*c);
+      last_rx = Clock::now();
+    }
+    if (secondsSince(last_rx) > 0.3) {return stop("엔코더 응답 끊김");}
+    const double err = target - pos;
+    if (std::fabs(pos - start) > std::fabs(target - start) + 30.0) {return stop("과이동");}
+    // 방향 오류 감지: 오차가 시작보다 커진 상태가 0.3 s 지속
+    if (std::fabs(err) > worst_err + 2.0) {
+      if (!growing_since) {growing_since = Clock::now();}
+      if (secondsSince(*growing_since) > 0.3) {return stop("오차 증가 (speed_sign 반대?)");}
+    } else {
+      growing_since.reset();
+    }
+    double v = std::clamp(kp * err, -vmax, vmax);
+    if (std::fabs(err) < tol * 0.5) {v = 0.0;}
+    v = std::clamp(v, v_cmd - acc / rate, v_cmd + acc / rate);
+    v_cmd = v;
+    long rpm = std::lround(v / 6.0);
+    if (rpm == 0 && v != 0.0) {rpm = v > 0 ? 1 : -1;}
+    rpm = std::clamp(rpm, -static_cast<long>(max_rpm), static_cast<long>(max_rpm));
+    sendFrame(bus, mks::makeSpeed(id, speed_sign * static_cast<int>(rpm), 0));
+    if (t >= next_print) {
+      std::printf("  %5.2fs  pos=%9.2f deg  오차 %+8.2f  명령 %+7.1f deg/s (%+ld rpm)\n", t, pos, err, v, rpm);
+      next_print += 0.2;
+    }
+    if (!reached_at && std::fabs(err) < tol) {
+      reached_at = Clock::now();
+      std::printf("도달: %.2f deg (%.2f s)\n", pos, t);
+      if (hold_s <= 0) {break;}
+    }
+    if (reached_at && secondsSince(*reached_at) >= hold_s) {
+      std::printf("유지 %.1f s 후: %.2f deg, 오차 %+.2f deg\n", hold_s, pos, target - pos);
+      break;
+    }
+    if (!reached_at && t > timeout_s) {return stop("시간 초과");}
+    next += dt;
+    std::this_thread::sleep_until(next);
+  }
+  sendFrame(bus, mks::makeSpeed(id, 0, 0));
+  return reached_at ? 0 : 2;
+}
+
 int cmdMks(SocketCan & bus, const Args & a)
 {
   if (a.pos.size() < 3) {
@@ -1053,6 +1166,9 @@ int cmdMks(SocketCan & bus, const Args & a)
   }
   if (sub == "signcheck") {
     return mksSignCheck(bus, id, a);
+  }
+  if (sub == "vmove") {
+    return mksVmove(bus, id, a);
   }
   if (sub == "step") {
     return mksStep(bus, id, a);
@@ -1332,7 +1448,8 @@ void printUsage()
   mks <id> rel <deg> [--rpm 100] [--acc 50] 상대 위치 (0xF4)
   mks <id> speed <rpm> [--acc 50] | stop [--acc 50] | estop
   mks <id> zero | release-stall
-  mks <id> signcheck [--deg 10] [--rpm 30] 명령/엔코더 부호 관계 확인 (상대 이동 후 원위치)
+  mks <id> vmove <deg> --speed_sign ±1 [--kp 8] [--vmax 360] [--hold s]   0xF6 + PC 위치 루프 (ROS 속도 제어와 동일)
+  mks <id> signcheck [--deg 10] [--rpm 30] [--speed_rpm 5]  위치·속도 명령과 엔코더 부호 확인 (원위치 복귀)
   mks <id> step <deg> [--rpm 60] [--acc 50] [--duration 2] [--csv f]
                                             계단 응답: 오버슈트·정착 시간·정상 오차 측정 후 원위치
   mks <id> sweep <amp_deg> <period_s> [--mode pos|speed] [--rpm 300] [--acc 0] [--kp 5] [--rate 100] [--csv f]

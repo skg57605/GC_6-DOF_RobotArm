@@ -36,9 +36,9 @@ const char * toString(ActuatorType type)
   return "?";
 }
 
-const char * toString(AkControl control)
+const char * toString(ControlMode control)
 {
-  return control == AkControl::Velocity ? "velocity" : "position";
+  return control == ControlMode::Velocity ? "velocity" : "position";
 }
 
 JointConfig parseJointConfig(const std::string & name, const std::map<std::string, std::string> & params)
@@ -47,7 +47,7 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
     "type", "can_id", "ratio", "direction", "offset", "min_position", "max_position",
     "max_velocity", "velocity_margin", "min_velocity_fraction", "catchup_gain", "command_lookahead", "ak_pole_pairs",
     "ak_internal_ratio", "ak_accel", "ak_torque_constant", "startup_reference", "ak_require_multi_turn",
-    "ak_control", "ak_velocity_kp", "ak_velocity_accel", "ak_velocity_deadband", "mks_max_rpm", "mks_acc", "mks_encoder_sign",
+    "control", "velocity_kp", "velocity_accel", "velocity_deadband", "mks_max_rpm", "mks_acc", "mks_encoder_sign", "mks_speed_sign",
     "velocity_filter", "feedback_timeout", "max_temperature"};
 
   JointConfig c;
@@ -99,18 +99,18 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
       throw std::invalid_argument(name + ": ak_require_multi_turn은 true/false");
     }
   }
-  if (auto it = params.find("ak_control"); it != params.end()) {
+  if (auto it = params.find("control"); it != params.end()) {
     if (it->second == "position") {
-      c.ak_control = AkControl::Position;
+      c.control = ControlMode::Position;
     } else if (it->second == "velocity") {
-      c.ak_control = AkControl::Velocity;
+      c.control = ControlMode::Velocity;
     } else {
-      throw std::invalid_argument(name + ": ak_control은 position|velocity: '" + it->second + "'");
+      throw std::invalid_argument(name + ": control은 position|velocity: '" + it->second + "'");
     }
   }
-  num("ak_velocity_kp", c.ak_velocity_kp);
-  num("ak_velocity_accel", c.ak_velocity_accel);
-  num("ak_velocity_deadband", c.ak_velocity_deadband);
+  num("velocity_kp", c.velocity_kp);
+  num("velocity_accel", c.velocity_accel);
+  num("velocity_deadband", c.velocity_deadband);
   if (params.count("startup_reference")) {
     double ref = 0.0;
     num("startup_reference", ref);
@@ -120,6 +120,8 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
   num("mks_acc", mks_acc);
   double enc_sign = c.mks_encoder_sign;
   num("mks_encoder_sign", enc_sign);
+  double speed_sign = c.mks_speed_sign;
+  num("mks_speed_sign", speed_sign);
   num("velocity_filter", c.velocity_filter);
   num("feedback_timeout", c.feedback_timeout);
   num("max_temperature", c.max_temperature);
@@ -138,13 +140,15 @@ JointConfig parseJointConfig(const std::string & name, const std::map<std::strin
   if (c.catchup_gain < 0) {fail("catchup_gain ≥ 0");}
   if (c.command_lookahead < 0 || c.command_lookahead > 0.5) {fail("command_lookahead 0~0.5 s");}
   if (!(c.ak_pole_pairs > 0) || !(c.ak_internal_ratio > 0)) {fail("ak_pole_pairs, ak_internal_ratio > 0");}
-  if (!(c.ak_velocity_kp > 0) || c.ak_velocity_kp > 50) {fail("ak_velocity_kp (0, 50] 1/s");}
-  if (!(c.ak_velocity_accel > 0)) {fail("ak_velocity_accel > 0");}
-  if (c.ak_velocity_deadband < 0 || c.ak_velocity_deadband > 0.05) {fail("ak_velocity_deadband 0~0.05 rad");}
+  if (!(c.velocity_kp > 0) || c.velocity_kp > 50) {fail("velocity_kp (0, 50] 1/s");}
+  if (!(c.velocity_accel > 0)) {fail("velocity_accel > 0");}
+  if (c.velocity_deadband < 0 || c.velocity_deadband > 0.05) {fail("velocity_deadband 0~0.05 rad");}
   if (mks_max_rpm < 1 || mks_max_rpm > 3000) {fail("mks_max_rpm 1~3000");}
   if (mks_acc < 0 || mks_acc > 255) {fail("mks_acc 0~255");}
   if (enc_sign != 1.0 && enc_sign != -1.0) {fail("mks_encoder_sign은 1 또는 -1");}
   c.mks_encoder_sign = static_cast<int>(enc_sign);
+  if (speed_sign != 1.0 && speed_sign != -1.0) {fail("mks_speed_sign은 1 또는 -1");}
+  c.mks_speed_sign = static_cast<int>(speed_sign);
   if (c.velocity_filter <= 0 || c.velocity_filter > 1) {fail("velocity_filter (0, 1]");}
   if (!(c.feedback_timeout > 0)) {fail("feedback_timeout > 0");}
   c.mks_max_rpm = static_cast<uint16_t>(mks_max_rpm);

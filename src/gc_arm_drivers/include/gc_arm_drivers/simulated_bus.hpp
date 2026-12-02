@@ -39,6 +39,9 @@ public:
   bool mksEnabled(uint16_t id) const;
   /// true면 0x31 응답 부호를 명령 좌표와 반대로 (실기 J4에서 관찰된 동작 재현)
   void setMksEncoderInverted(uint16_t id, bool inverted);
+  /// true면 0xF6 속도 명령 방향을 반대로 (실기 J1: +rpm → 엔코더 감소)
+  void setMksSpeedInverted(uint16_t id, bool inverted);
+  double mksVelocityCps(uint16_t id) const;
   /// MKS 드라이버 리셋(전원 순단) 재현: 엔코더 0, enable 해제
   void resetMks(uint16_t id);
   /// AK가 명령 timeout으로 토크를 해제했는지 (실기: 명령 1 s 끊기면 해제)
@@ -67,7 +70,7 @@ private:
   struct Mks
   {
     double counts{0}, target{0}, vmax_cps{0}, vel_cps{0};
-    bool enabled{false}, position_mode{false}, encoder_inverted{false};
+    bool enabled{false}, position_mode{false}, encoder_inverted{false}, speed_inverted{false};
   };
 
   void step(Clock::time_point now);

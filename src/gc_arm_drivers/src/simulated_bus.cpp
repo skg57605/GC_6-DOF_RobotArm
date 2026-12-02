@@ -98,9 +98,23 @@ void SimulatedBus::resetMks(uint16_t id)
 {
   std::lock_guard<std::mutex> lk(mutex_);
   auto & m = mks_[id];
-  const bool inv = m.encoder_inverted;
+  const bool inv = m.encoder_inverted, sinv = m.speed_inverted;
   m = Mks{};
   m.encoder_inverted = inv;
+  m.speed_inverted = sinv;
+}
+
+void SimulatedBus::setMksSpeedInverted(uint16_t id, bool inverted)
+{
+  std::lock_guard<std::mutex> lk(mutex_);
+  mks_[id].speed_inverted = inverted;
+}
+
+double SimulatedBus::mksVelocityCps(uint16_t id) const
+{
+  std::lock_guard<std::mutex> lk(mutex_);
+  auto it = mks_.find(id);
+  return it == mks_.end() ? 0.0 : it->second.vel_cps;
 }
 
 bool SimulatedBus::mksEnabled(uint16_t id) const
@@ -251,7 +265,7 @@ void SimulatedBus::handle(const CanFrame & f)
         const int dir = (f.data[1] & 0x80) ? -1 : 1;
         const int rpm = ((f.data[1] & 0x0F) << 8) | f.data[2];
         m.position_mode = false;
-        m.vel_cps = dir * rpm * mks::kCountsPerRev / 60.0;
+        m.vel_cps = (m.speed_inverted ? -1 : 1) * dir * rpm * mks::kCountsPerRev / 60.0;
         pushMksReply(id, {cmd, 1});
         break;
       }

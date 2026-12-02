@@ -35,24 +35,32 @@ void MockActuator::setPosition(double q)
 }
 
 // ------------------------------------------------------------------ AK Servo
-void AkServoActuator::velocityCommand(double target, double v_ff, std::vector<CanFrame> & out)
+// ------------------------------------------------------------------ 속도 루프 (공통)
+double VelocityLoop::update(
+  const JointConfig & c, double target, double q, double v_ff, SteadyClock::time_point now)
 {
-  const auto now = SteadyClock::now();
-  const double err = target - state_.position;
-  double v = v_ff + config_.ak_velocity_kp * err;
-  if (v_ff == 0.0 && std::fabs(err) < config_.ak_velocity_deadband) {
+  const double err = target - q;
+  double v = v_ff + c.velocity_kp * err;
+  if (v_ff == 0.0 && std::fabs(err) < c.velocity_deadband) {
     v = 0.0;
   }
-  v = std::clamp(v, -config_.max_velocity, config_.max_velocity);
+  v = std::clamp(v, -c.max_velocity, c.max_velocity);
   // 가속 제한 (주기 간격이 길면 50 ms로 간주: 재시작 직후 급가속 방지)
   double dt = 0.05;
-  if (last_v_time_) {
-    dt = std::clamp(std::chrono::duration<double>(now - *last_v_time_).count(), 0.0, 0.05);
+  if (last_time_) {
+    dt = std::clamp(std::chrono::duration<double>(now - *last_time_).count(), 0.0, 0.05);
   }
-  const double dv = config_.ak_velocity_accel * dt;
-  v = std::clamp(v, last_v_cmd_ - dv, last_v_cmd_ + dv);
-  last_v_cmd_ = v;
-  last_v_time_ = now;
+  const double dv = c.velocity_accel * dt;
+  v = std::clamp(v, last_v_ - dv, last_v_ + dv);
+  last_v_ = v;
+  last_time_ = now;
+  return v;
+}
+
+// ------------------------------------------------------------------ AK Servo
+void AkServoActuator::velocityCommand(double target, double v_ff, std::vector<CanFrame> & out)
+{
+  const double v = vloop_.update(config_, target, state_.position, v_ff, SteadyClock::now());
   hold_target_ = target;
   const double erpm = conv::akRadSToErpm(config_, conv::jointVelToActuator(config_, v));
   out.push_back(ak::servo::makeRpm(static_cast<uint8_t>(config_.can_id), erpm));
@@ -60,7 +68,7 @@ void AkServoActuator::velocityCommand(double target, double v_ff, std::vector<Ca
 
 void AkServoActuator::commandFrames(double position, double velocity, std::vector<CanFrame> & out)
 {
-  if (config_.ak_control == AkControl::Velocity) {
+  if (config_.control == ControlMode::Velocity) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (!state_.valid) {return;}
     velocityCommand(conv::clampPosition(config_, position), std::isnan(velocity) ? 0.0 : velocity, out);
@@ -85,16 +93,27 @@ void AkServoActuator::commandFrames(double position, double velocity, std::vecto
   last_command_ = f;
 }
 
+void AkServoActuator::deactivateFrames(std::vector<CanFrame> & out)
+{
+  if (config_.control != ControlMode::Velocity) {
+    return;  // 위치 모드: 유지 스레드가 마지막 명령을 재송신
+  }
+  std::lock_guard<std::mutex> lk(mutex_);
+  vloop_.stopped();
+  out.push_back(ak::servo::makeRpm(static_cast<uint8_t>(config_.can_id), 0.0));
+  if (state_.valid) {hold_target_ = state_.position;}  // 그 자리에서 유지
+}
+
 void AkServoActuator::holdFrames(std::vector<CanFrame> & out)
 {
   std::lock_guard<std::mutex> lk(mutex_);
-  if (config_.ak_control == AkControl::Velocity) {
+  if (config_.control == ControlMode::Velocity) {
     if (!state_.valid) {return;}
     if (!hold_target_) {hold_target_ = state_.position;}
     const double age = std::chrono::duration<double>(SteadyClock::now() - state_.stamp).count();
     if (age > 5 * config_.feedback_timeout) {
       // 피드백이 끊기면 위치 루프를 돌릴 수 없음 → 속도 0 (모터 속도 루프가 정지 유지)
-      last_v_cmd_ = 0.0;
+      vloop_.stopped();
       out.push_back(ak::servo::makeRpm(static_cast<uint8_t>(config_.can_id), 0.0));
       return;
     }
@@ -128,7 +147,7 @@ bool AkServoActuator::handleFrame(const CanFrame & frame, SteadyClock::time_poin
     if (std::fabs(d) > 180.0) {
       // 값이 한 번에 180° 넘게 바뀜 = 360° 되돌림 (Multi-turn에서는 발생하지 않음)
       // 속도 제어는 모터 위치 루프를 쓰지 않으므로 되돌림이 정상
-      if (config_.ak_require_multi_turn && config_.ak_control == AkControl::Position) {single_turn_detected_ = true;}
+      if (config_.ak_require_multi_turn && config_.control == ControlMode::Position) {single_turn_detected_ = true;}
     }
     if (d > 180.0) {d -= 360.0;}
     if (d < -180.0) {d += 360.0;}
@@ -180,7 +199,57 @@ double AkServoActuator::turnOffsetDeg() const
 void MksActuator::activateFrames(std::vector<CanFrame> & out)
 {
   out.push_back(mks::makeEnable(config_.can_id, true));
+  std::lock_guard<std::mutex> lk(mutex_);
   last_sent_axis_.reset();  // 활성화 후 첫 명령은 반드시 송신
+  last_rpm_.reset();
+}
+
+void MksActuator::speedFrame(double v_joint, bool force, std::vector<CanFrame> & out)
+{
+  const double rpm_act = conv::radSToRpm(conv::jointVelToActuator(config_, v_joint));
+  const double raw = config_.mks_speed_sign * config_.mks_encoder_sign * rpm_act;
+  long r = std::lround(raw);
+  if (r == 0 && v_joint != 0.0) {
+    r = raw > 0 ? 1 : -1;  // 1 rpm 미만은 올림 (데드밴드 밖 작은 오차도 수렴)
+  }
+  r = std::clamp(r, -static_cast<long>(config_.mks_max_rpm), static_cast<long>(config_.mks_max_rpm));
+  const int rpm = static_cast<int>(r);
+  const auto now = SteadyClock::now();
+  if (!force && last_rpm_ && *last_rpm_ == rpm && now - last_rpm_time_ < kSpeedResendPeriod) {
+    return;
+  }
+  out.push_back(mks::makeSpeed(config_.can_id, rpm, config_.mks_acc));
+  last_rpm_ = rpm;
+  last_rpm_time_ = now;
+}
+
+void MksActuator::deactivateFrames(std::vector<CanFrame> & out)
+{
+  if (config_.control != ControlMode::Velocity) {
+    return;  // 위치 모드: MKS가 마지막 목표를 유지
+  }
+  std::lock_guard<std::mutex> lk(mutex_);
+  vloop_.stopped();
+  speedFrame(0.0, true, out);  // 마지막 속도로 계속 돌지 않게 즉시 정지
+  if (state_.valid) {hold_target_ = state_.position;}  // 남은 목표로 계속 가지 않고 그 자리에서 유지
+}
+
+void MksActuator::holdFrames(std::vector<CanFrame> & out)
+{
+  if (config_.control != ControlMode::Velocity) {
+    return;
+  }
+  out.push_back(mks::makeReadEncoderAddition(config_.can_id));  // 유지 중에도 위치 갱신
+  std::lock_guard<std::mutex> lk(mutex_);
+  if (!state_.valid) {return;}
+  if (!hold_target_) {hold_target_ = state_.position;}
+  const double age = std::chrono::duration<double>(SteadyClock::now() - state_.stamp).count();
+  if (age > 5 * config_.feedback_timeout) {
+    vloop_.stopped();
+    speedFrame(0.0, false, out);  // 피드백 없음 → 정지 유지
+    return;
+  }
+  speedFrame(vloop_.update(config_, *hold_target_, state_.position, 0.0, SteadyClock::now()), false, out);
 }
 
 void MksActuator::pollFrames(std::vector<CanFrame> & out)
@@ -190,6 +259,16 @@ void MksActuator::pollFrames(std::vector<CanFrame> & out)
 
 void MksActuator::commandFrames(double position, double velocity, std::vector<CanFrame> & out)
 {
+  if (config_.control == ControlMode::Velocity) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (!state_.valid) {return;}
+    const double target = conv::clampPosition(config_, position);
+    hold_target_ = target;
+    const double v = vloop_.update(
+      config_, target, state_.position, std::isnan(velocity) ? 0.0 : velocity, SteadyClock::now());
+    speedFrame(v, false, out);
+    return;
+  }
   const double q = conv::leadPosition(config_, position, velocity);
   const double counts = conv::mksRadToCounts(conv::jointToActuator(config_, q));
   const double speed_joint = conv::jointSpeedLimit(config_, velocity, q - state().position);

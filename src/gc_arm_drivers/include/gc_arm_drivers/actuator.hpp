@@ -31,6 +31,21 @@ struct ActuatorState
   SteadyClock::time_point stamp{};  ///< 마지막 피드백 수신 시각
 };
 
+/// 속도 명령 + 위치 루프 (AK·MKS 공통, ControlMode::Velocity). 호출자가 동기화.
+///   v = v_ff + kp × (target - q),  v_ff 없이 |오차| < deadband면 0,  |v| ≤ max_velocity,  |Δv| ≤ accel × dt
+class VelocityLoop
+{
+public:
+  /// @return 관절 속도 명령 [rad/s]
+  double update(const JointConfig & c, double target, double q, double v_ff, SteadyClock::time_point now);
+  /// 속도 0으로 정지했음을 반영 (다음 명령은 0부터 가속)
+  void stopped() {last_v_ = 0.0;}
+
+private:
+  double last_v_{0.0};
+  std::optional<SteadyClock::time_point> last_time_;
+};
+
 /// 관절 하나를 구동하는 액추에이터. 프로토콜 프레임 생성/해석과 단위 변환을 담당.
 /// - 명령/폴링 프레임 생성: 제어 스레드
 /// - handleFrame(): 수신 스레드
@@ -92,7 +107,7 @@ public:
 ///  - resolveStartup(): startup_reference에 가장 가까운 회전수를 골라 turn_offset(360° 배수)을 정함.
 ///    명령은 다시 모터 기준 각도(= 관절 환산 각도 - turn_offset)로 보낸다.
 ///
-/// ak_control = Velocity: 매 주기 속도 명령(mode 3) = v_cmd + kp × (목표 - 현재), 속도·가속 제한.
+/// control = Velocity: 매 주기 속도 명령(mode 3) = v_cmd + kp × (목표 - 현재), 속도·가속 제한.
 ///  모터 위치 루프를 쓰지 않으므로 Single/Multi 설정과 무관. 유지 스레드도 같은 법칙으로 마지막 목표를 유지.
 class AkServoActuator : public Actuator
 {
@@ -101,6 +116,8 @@ public:
   void commandFrames(double position, double velocity, std::vector<CanFrame> & out) override;
   bool handleFrame(const CanFrame & frame, SteadyClock::time_point now) override;
   std::string resolveStartup() override;
+  /// Velocity: 속도 0 + 현재 위치를 유지 목표로
+  void deactivateFrames(std::vector<CanFrame> & out) override;
   /// 마지막으로 보낸 명령을 다시 보냄 (명령이 없었으면 현재 위치 유지 명령)
   void holdFrames(std::vector<CanFrame> & out) override;
 
@@ -122,11 +139,16 @@ private:
   // Velocity 제어
   void velocityCommand(double target, double v_ff, std::vector<CanFrame> & out);  // mutex_ 잡은 상태로 호출
   std::optional<double> hold_target_;      // 관절 [rad]
-  double last_v_cmd_{0.0};                 // 관절 [rad/s]
-  std::optional<SteadyClock::time_point> last_v_time_;
+  VelocityLoop vloop_;
 };
 
 /// MKS SERVO42D/57D. 명령 = 0xF5 절대위치(축 좌표), 상태 = 0x31 폴링 + 위치 미분 속도
+///
+/// control = Velocity: 0xF6 속도 명령 + 위치 루프(VelocityLoop). 0xF5를 매 주기 보내면 MKS가 명령마다
+///  가감속·정지를 반복해 "가다 서다" 끊김이 생김(실기) → 속도만 연속으로 바꿔 부드럽게 구동.
+///  rpm 부호 = mks_speed_sign × mks_encoder_sign × (명령 좌표 속도). 1 rpm 미만 명령은 ±1 rpm으로 올림.
+///  ⚠ MKS는 마지막 속도를 계속 유지 → 비활성화/정리 시 속도 0 송신, 유지 스레드에서 위치 루프 계속.
+///    프로세스 강제 종료·USB 단선 시에는 움직이던 속도로 계속 돌 수 있음 (하드웨어 E-stop 필수)
 ///
 /// MKS는 명령이 끊겨도 마지막 목표를 유지하므로, 목표(축 좌표)가 바뀌지 않으면 0xF5를 다시
 /// 보내지 않는다(버스 트래픽·상태 응답 감소). 혹시 모를 프레임 손실에 대비해 kResendPeriod마다 재송신.
@@ -135,11 +157,15 @@ class MksActuator : public Actuator
 public:
   explicit MksActuator(JointConfig c) : Actuator(std::move(c)) {}
   void activateFrames(std::vector<CanFrame> & out) override;
+  void deactivateFrames(std::vector<CanFrame> & out) override;
+  void holdFrames(std::vector<CanFrame> & out) override;
   void pollFrames(std::vector<CanFrame> & out) override;
   void commandFrames(double position, double velocity, std::vector<CanFrame> & out) override;
   bool handleFrame(const CanFrame & frame, SteadyClock::time_point now) override;
 
   static constexpr std::chrono::milliseconds kResendPeriod{500};
+  /// 속도 명령이 바뀌지 않아도 재송신하는 주기 (프레임 손실 대비)
+  static constexpr std::chrono::milliseconds kSpeedResendPeriod{200};
   /// 엔코더 비정상 점프(드라이버 리셋 의심) 에러 코드. 한 번 발생하면 재구성 전까지 유지
   static constexpr uint8_t kEncoderJumpError = 0xE1;
 
@@ -150,6 +176,13 @@ private:
   SteadyClock::time_point last_sent_time_{};
   int64_t last_counts_{0};
   bool have_counts_{false};
+
+  // Velocity 제어 (mutex_ 잡은 상태로 호출)
+  void speedFrame(double v_joint, bool force, std::vector<CanFrame> & out);
+  VelocityLoop vloop_;
+  std::optional<double> hold_target_;
+  std::optional<int> last_rpm_;
+  SteadyClock::time_point last_rpm_time_{};
 };
 
 std::unique_ptr<Actuator> makeActuator(const JointConfig & config);

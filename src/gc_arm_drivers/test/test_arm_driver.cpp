@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "gc_arm_drivers/arm_driver.hpp"
+#include "gc_arm_drivers/mks_protocol.hpp"
 #include "gc_arm_drivers/simulated_bus.hpp"
 
 using namespace gc_arm;
@@ -518,7 +519,7 @@ std::vector<JointConfig> akVelocity(bool with_reference = true)
 {
   std::map<std::string, std::string> p = {
     {"type", "ak_servo"}, {"can_id", "101"}, {"ratio", "4"}, {"ak_internal_ratio", "36"},
-    {"max_velocity", "1.0"}, {"ak_control", "velocity"}};  // ak_require_multi_turn 기본값(true) 유지
+    {"max_velocity", "1.0"}, {"control", "velocity"}};  // ak_require_multi_turn 기본값(true) 유지
   if (with_reference) {p["startup_reference"] = std::to_string(M_PI / 2);}
   return {parseJointConfig("joint2", p)};
 }
@@ -593,7 +594,100 @@ TEST(AkVelocity, HoldKeepsPositionAndEngaged)
 
 TEST(AkVelocity, ParsesControlMode)
 {
-  EXPECT_EQ(akVelocity()[0].ak_control, AkControl::Velocity);
-  EXPECT_THROW(parseJointConfig("j", {{"type", "ak_servo"}, {"can_id", "1"}, {"ak_control", "torque"}}),
+  EXPECT_EQ(akVelocity()[0].control, ControlMode::Velocity);
+  EXPECT_THROW(parseJointConfig("j", {{"type", "ak_servo"}, {"can_id", "1"}, {"control", "torque"}}),
+    std::invalid_argument);
+}
+
+// ---- MKS 속도 제어 (0xF6 + PC 위치 루프) ----
+
+namespace
+{
+
+JointConfig mksVelocity(int encoder_sign, int speed_sign, double ratio = 20.0)
+{
+  return parseJointConfig("joint4", {
+    {"type", "mks"}, {"can_id", "2"}, {"ratio", std::to_string(ratio)}, {"max_velocity", "1.0"},
+    {"mks_max_rpm", "3000"}, {"control", "velocity"},
+    {"mks_encoder_sign", std::to_string(encoder_sign)}, {"mks_speed_sign", std::to_string(speed_sign)}});
+}
+
+}  // namespace
+
+TEST(MksVelocity, TracksTargetWithSpeedCommands)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(1, 1)}, &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 0.5, 2000ms);
+  std::vector<ActuatorState> st;
+  ASSERT_TRUE(d.read(st, &err)) << err;
+  EXPECT_NEAR(st[0].position, 0.5, 0.003);
+}
+
+TEST(MksVelocity, InvertedEncoderAndSpeedDirectionsAreHandled)
+{
+  // 실기 J4: 엔코더 부호 반대 / J1: 속도 명령 방향 반대 → 각각 설정으로 보정
+  for (auto [enc_inv, spd_inv] : {std::pair{true, false}, std::pair{false, true}, std::pair{true, true}}) {
+    ArmDriver d;
+    std::string err;
+    const int enc_sign = enc_inv ? -1 : 1;
+    const int spd_sign = (spd_inv ? -1 : 1) * (enc_inv ? -1 : 1);  // +rpm일 때 원시 엔코더 방향
+    ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(enc_sign, spd_sign)}, &err)) << err;
+    d.simulatedBus()->setMksEncoderInverted(2, enc_inv);
+    d.simulatedBus()->setMksSpeedInverted(2, spd_inv);
+    ASSERT_TRUE(d.activate(&err)) << err;
+    loop(d, -0.3, 1500ms);
+    std::vector<ActuatorState> st;
+    ASSERT_TRUE(d.read(st, &err)) << enc_inv << spd_inv << err;
+    EXPECT_NEAR(st[0].position, -0.3, 0.003) << "enc_inv=" << enc_inv << " spd_inv=" << spd_inv;
+  }
+}
+
+TEST(MksVelocity, DeactivateStopsAndHoldKeepsTarget)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(1, 1)}, &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 0.3, 1500ms);
+  d.deactivate();
+  const double target_counts = 0.3 * 20 * mks::kCountsPerRev / (2 * M_PI);
+  std::this_thread::sleep_for(1000ms);
+  EXPECT_NEAR(d.simulatedBus()->mksCounts(2), target_counts, 100.0);  // 데드밴드 0.0015 rad ≈ 78 count
+  d.cleanup();
+}
+
+TEST(MksVelocity, DeactivateWhileMovingStopsInPlace)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(1, 1)}, &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  // 먼 목표로 움직이는 중에 정리
+  std::vector<double> pos = {1.5}, vel = {std::nan("")};
+  std::vector<ActuatorState> st;
+  for (int i = 0; i < 30; ++i) {
+    d.read(st, &err);
+    d.write(pos, vel, &err);
+    std::this_thread::sleep_for(10ms);
+  }
+  auto * sim = d.simulatedBus();
+  ASSERT_NE(sim->mksVelocityCps(2), 0.0);
+  // 이동 중 비활성화 → 즉시 속도 0, 남은 목표(1.5 rad)로 가지 않고 그 자리 근처에서 유지
+  d.deactivate();
+  d.read(st, &err);
+  const double q_stop = st[0].position;
+  std::this_thread::sleep_for(800ms);
+  d.read(st, &err);
+  EXPECT_NEAR(st[0].position, q_stop, 0.01);
+  EXPECT_LT(st[0].position, 1.0);
+}
+
+TEST(MksVelocity, ParsesSpeedSign)
+{
+  EXPECT_EQ(mksVelocity(1, -1).mks_speed_sign, -1);
+  EXPECT_THROW(parseJointConfig("j", {{"type", "mks"}, {"can_id", "1"}, {"mks_speed_sign", "2"}}),
     std::invalid_argument);
 }

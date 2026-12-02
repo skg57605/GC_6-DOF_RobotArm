@@ -124,3 +124,14 @@ TEST(GcArmSystemPlugin, RefusesAkWithoutStartupReferenceWhenRangeSpansTurns)
   gc_arm_hardware::GcArmSystem sys;
   EXPECT_EQ(callInit(sys, info), CallbackReturn::ERROR);
 }
+
+TEST(GcArmSystemPlugin, RefusesVelocityMksWithoutSpeedSign)
+{
+  auto info = makeInfo();
+  info.joints[3].parameters["control"] = "velocity";
+  gc_arm_hardware::GcArmSystem sys;
+  EXPECT_EQ(callInit(sys, info), CallbackReturn::ERROR);
+  info.joints[3].parameters["mks_speed_sign"] = "-1";
+  gc_arm_hardware::GcArmSystem ok;
+  EXPECT_EQ(callInit(ok, info), CallbackReturn::SUCCESS);
+}

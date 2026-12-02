@@ -106,6 +106,16 @@ CallbackReturn GcArmSystem::initFromInfo()
       return CallbackReturn::ERROR;
     }
 
+    // MKS 속도 제어: 0xF6 방향이 엔코더와 반대일 수 있음(J1 실측) → 부호를 확인한 관절만 기동 (틀리면 폭주)
+    if (configs_[i].type == gc_arm::ActuatorType::Mks && configs_[i].control == gc_arm::ControlMode::Velocity &&
+      !joint.parameters.count("mks_speed_sign"))
+    {
+      RCLCPP_FATAL(
+        logger_, "%s: control=velocity인데 mks_speed_sign 미설정 → 'gc_motor_cli mks %u signcheck'로 확인 후 joints.yaml에 입력",
+        joint.name.c_str(), configs_[i].can_id);
+      return CallbackReturn::ERROR;
+    }
+
     // AK는 전원 재투입 시 출력축 한 바퀴 내 위치만 유지 → 관절 범위가 한 바퀴를 넘으면 기준 자세 필수
     const auto & c = configs_[i];
     if (c.type == gc_arm::ActuatorType::AkServo && !c.startup_reference) {
@@ -121,8 +131,8 @@ CallbackReturn GcArmSystem::initFromInfo()
     RCLCPP_INFO(
       logger_, "%s: type=%s can_id=%u ratio=%.6g dir=%+.0f%s%s", joint.name.c_str(),
       gc_arm::toString(configs_[i].type), configs_[i].can_id, configs_[i].ratio, configs_[i].direction,
-      c.type == gc_arm::ActuatorType::AkServo ? " control=" : "",
-      c.type == gc_arm::ActuatorType::AkServo ? gc_arm::toString(c.ak_control) : "");
+      c.type != gc_arm::ActuatorType::Mock ? " control=" : "",
+      c.type != gc_arm::ActuatorType::Mock ? gc_arm::toString(c.control) : "");
   }
 
   pos_state_.assign(n, 0.0);

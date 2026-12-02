@@ -230,6 +230,12 @@ void ArmDriver::holdLoop()
 void ArmDriver::cleanup()
 {
   stopHold();
+  if (bus_) {
+    // 속도 제어 MKS는 마지막 속도를 계속 유지하므로 종료 전에 정지 명령
+    scratch_.clear();
+    for (auto & a : actuators_) {a->deactivateFrames(scratch_);}
+    sendAll(scratch_, nullptr);
+  }
   active_ = false;
   running_ = false;
   if (rx_thread_.joinable()) {

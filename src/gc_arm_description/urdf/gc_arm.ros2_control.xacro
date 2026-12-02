@@ -26,6 +26,15 @@
       <xacro:if value="${j.get('command_lookahead_s') is not None}">
         <param name="command_lookahead">${j['command_lookahead_s']}</param>
       </xacro:if>
+      <xacro:if value="${j.get('control') is not None}">
+        <param name="control">${j['control']}</param>
+      </xacro:if>
+      <xacro:if value="${j.get('velocity_kp') is not None}">
+        <param name="velocity_kp">${j['velocity_kp']}</param>
+      </xacro:if>
+      <xacro:if value="${j.get('velocity_accel_deg_s2') is not None}">
+        <param name="velocity_accel">${radians(j['velocity_accel_deg_s2'])}</param>
+      </xacro:if>
       <xacro:if value="${j['type'] == 'ak_servo'}">
         <param name="ak_pole_pairs">${j['ak_pole_pairs']}</param>
         <param name="ak_internal_ratio">${j['ak_internal_ratio']}</param>
@@ -34,21 +43,15 @@
         <xacro:if value="${j.get('startup_reference_deg') is not None}">
           <param name="startup_reference">${radians(j['startup_reference_deg'])}</param>
         </xacro:if>
-        <xacro:if value="${j.get('ak_control') is not None}">
-          <param name="ak_control">${j['ak_control']}</param>
-        </xacro:if>
-        <xacro:if value="${j.get('ak_velocity_kp') is not None}">
-          <param name="ak_velocity_kp">${j['ak_velocity_kp']}</param>
-        </xacro:if>
-        <xacro:if value="${j.get('ak_velocity_accel_deg_s2') is not None}">
-          <param name="ak_velocity_accel">${radians(j['ak_velocity_accel_deg_s2'])}</param>
-        </xacro:if>
       </xacro:if>
       <xacro:if value="${j['type'] == 'mks'}">
         <param name="mks_max_rpm">${j['mks_max_rpm']}</param>
         <param name="mks_acc">${j['mks_acc']}</param>
         <xacro:if value="${j.get('mks_encoder_sign') is not None}">
           <param name="mks_encoder_sign">${j['mks_encoder_sign']}</param>
+        </xacro:if>
+        <xacro:if value="${j.get('mks_speed_sign') is not None}">
+          <param name="mks_speed_sign">${j['mks_speed_sign']}</param>
         </xacro:if>
       </xacro:if>
     </joint>
