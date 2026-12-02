@@ -31,5 +31,6 @@ arm_controller:
     # (입력이 끊기면 Servo가 속도 0 궤적으로 정지, MoveIt 계획 궤적은 원래 끝점 속도 0)
     allow_nonzero_velocity_at_trajectory_end: true
     constraints:
-      stopped_velocity_tolerance: 0.05
+      # MKS 속도 상태는 엔코더 차분이라 정지 후에도 ±0.05 rad/s 수준 흔들림(오버슈트 포함) → 여유
+      stopped_velocity_tolerance: 0.2
       goal_time: 1.0
