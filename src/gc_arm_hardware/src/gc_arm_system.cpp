@@ -245,7 +245,11 @@ CallbackReturn GcArmSystem::on_error(const rclcpp_lifecycle::State &)
 {
   // AK는 명령이 1 s 끊기면 토크 해제 → 정리하지 않고 마지막 목표 유지 (중력 관절 처짐 방지)
   driver_.deactivate();
-  RCLCPP_ERROR(logger_, "하드웨어 오류 → 마지막 목표 위치 유지 송신 중 (원인 해결 후 재구성, 종료 시 토크 해제 주의)");
+  if (driver_.holding()) {
+    RCLCPP_ERROR(logger_, "하드웨어 오류 → 마지막 목표 위치 유지 송신 중 (원인 해결 후 재구성, 종료 시 토크 해제 주의)");
+  } else {
+    RCLCPP_ERROR(logger_, "하드웨어 오류 (활성화 전이라 모터에 명령을 보내지 않음)");
+  }
   return CallbackReturn::SUCCESS;
 }
 
