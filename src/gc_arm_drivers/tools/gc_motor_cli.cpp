@@ -19,6 +19,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <cstdlib>
 #include <vector>
 
 #include "gc_arm_drivers/ak_servo_protocol.hpp"
@@ -83,8 +84,18 @@ Args parseArgs(int argc, char ** argv)
     if (s == "-i") {s = "--iface";}
     if (s.rfind("--", 0) == 0 && s.size() > 2) {
       std::string key = s.substr(2);
+      auto isNumber = [](const std::string & t) {
+          char * end = nullptr;
+          std::strtod(t.c_str(), &end);
+          return !t.empty() && end && *end == '\0';
+        };
       if (kFlagOptions.count(key)) {
-        a.opt[key] = "1";
+        // 값 없이 쓰는 옵션. 단, 바로 뒤가 숫자면 값으로 받음 (예: move --hold 2 → 2 s, bustest --hold → 1)
+        if (i + 1 < argc && isNumber(argv[i + 1])) {
+          a.opt[key] = argv[++i];
+        } else {
+          a.opt[key] = "1";
+        }
       } else if (i + 1 < argc) {
         a.opt[key] = argv[++i];
       } else {
