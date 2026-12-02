@@ -34,6 +34,15 @@
         <xacro:if value="${j.get('startup_reference_deg') is not None}">
           <param name="startup_reference">${radians(j['startup_reference_deg'])}</param>
         </xacro:if>
+        <xacro:if value="${j.get('ak_control') is not None}">
+          <param name="ak_control">${j['ak_control']}</param>
+        </xacro:if>
+        <xacro:if value="${j.get('ak_velocity_kp') is not None}">
+          <param name="ak_velocity_kp">${j['ak_velocity_kp']}</param>
+        </xacro:if>
+        <xacro:if value="${j.get('ak_velocity_accel_deg_s2') is not None}">
+          <param name="ak_velocity_accel">${radians(j['ak_velocity_accel_deg_s2'])}</param>
+        </xacro:if>
       </xacro:if>
       <xacro:if value="${j['type'] == 'mks'}">
         <param name="mks_max_rpm">${j['mks_max_rpm']}</param>

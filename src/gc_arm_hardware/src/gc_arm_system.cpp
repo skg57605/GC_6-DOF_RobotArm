@@ -119,8 +119,10 @@ CallbackReturn GcArmSystem::initFromInfo()
     }
 
     RCLCPP_INFO(
-      logger_, "%s: type=%s can_id=%u ratio=%.6g dir=%+.0f", joint.name.c_str(),
-      gc_arm::toString(configs_[i].type), configs_[i].can_id, configs_[i].ratio, configs_[i].direction);
+      logger_, "%s: type=%s can_id=%u ratio=%.6g dir=%+.0f%s%s", joint.name.c_str(),
+      gc_arm::toString(configs_[i].type), configs_[i].can_id, configs_[i].ratio, configs_[i].direction,
+      c.type == gc_arm::ActuatorType::AkServo ? " control=" : "",
+      c.type == gc_arm::ActuatorType::AkServo ? gc_arm::toString(c.ak_control) : "");
   }
 
   pos_state_.assign(n, 0.0);

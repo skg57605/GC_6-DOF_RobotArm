@@ -508,3 +508,92 @@ TEST(AkSingleTurn, NoWrapNoError)
   std::vector<ActuatorState> st;
   EXPECT_TRUE(d.read(st, &err)) << err;
 }
+
+// ---- AK 속도 제어 (모터 Single 모드 그대로, PC 위치 루프) ----
+
+namespace
+{
+
+std::vector<JointConfig> akVelocity(bool with_reference = true)
+{
+  std::map<std::string, std::string> p = {
+    {"type", "ak_servo"}, {"can_id", "101"}, {"ratio", "4"}, {"ak_internal_ratio", "36"},
+    {"max_velocity", "1.0"}, {"ak_control", "velocity"}};  // ak_require_multi_turn 기본값(true) 유지
+  if (with_reference) {p["startup_reference"] = std::to_string(M_PI / 2);}
+  return {parseJointConfig("joint2", p)};
+}
+
+}  // namespace
+
+TEST(AkVelocity, CrossesSingleTurnBoundaryWithoutError)
+{
+  // 실기 J2 상황: 전원 투입 시 모터 0.6° (경계 바로 옆), 관절 기준 90°
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), akVelocity(), &err)) << err;
+  d.simulatedBus()->setAkWrapFeedback(true);
+  d.simulatedBus()->setAkPosition(101, 0.6);
+  std::this_thread::sleep_for(30ms);
+  ASSERT_TRUE(d.activate(&err)) << err;
+  std::vector<ActuatorState> st;
+  ASSERT_TRUE(d.read(st, &err)) << err;
+  const double q0 = st[0].position;
+  EXPECT_NEAR(q0, (360.0 + 0.6) / 4 * M_PI / 180, 2e-3);
+
+  // 관절 -10° → 모터 -40°: 피드백이 360 쪽으로 되돌아가지만 오류 없이 추종
+  const double q1 = q0 - 10.0 * M_PI / 180;
+  std::vector<double> pos = {q1}, vel = {std::nan("")};
+  for (int i = 0; i < 250; ++i) {
+    ASSERT_TRUE(d.read(st, &err)) << err;
+    ASSERT_TRUE(d.write(pos, vel, &err)) << err;
+    std::this_thread::sleep_for(10ms);
+  }
+  ASSERT_TRUE(d.read(st, &err)) << err;
+  EXPECT_NEAR(st[0].position, q1, 0.004);
+  EXPECT_NEAR(d.simulatedBus()->akPositionDeg(101), 0.6 - 40.0, 1.0);
+}
+
+TEST(AkVelocity, RespectsVelocityLimit)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), akVelocity(false), &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  // 먼 목표: 관절 속도는 max_velocity(1 rad/s) 이하여야 함
+  std::vector<double> pos = {2.0}, vel = {std::nan("")};
+  std::vector<ActuatorState> st;
+  double vmax = 0.0;
+  for (int i = 0; i < 100; ++i) {
+    d.read(st, &err);
+    vmax = std::max(vmax, std::fabs(st[0].velocity));
+    ASSERT_TRUE(d.write(pos, vel, &err)) << err;
+    std::this_thread::sleep_for(10ms);
+  }
+  EXPECT_LE(vmax, 1.0 + 0.02);
+  EXPECT_GT(vmax, 0.8);
+}
+
+TEST(AkVelocity, HoldKeepsPositionAndEngaged)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), akVelocity(false), &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 0.3, 1500ms);
+  std::vector<ActuatorState> st;
+  d.read(st, &err);
+  ASSERT_NEAR(st[0].position, 0.3, 0.004);
+  // 비활성화 중 외란: 모터 위치를 강제로 바꿔도 유지 스레드가 목표로 되돌림
+  d.deactivate();
+  d.simulatedBus()->setAkPosition(101, (0.3 + 0.05) * 4 * 180 / M_PI);
+  std::this_thread::sleep_for(1500ms);
+  EXPECT_FALSE(d.simulatedBus()->akReleased(101));
+  EXPECT_NEAR(d.simulatedBus()->akPositionDeg(101), 0.3 * 4 * 180 / M_PI, 1.0);
+}
+
+TEST(AkVelocity, ParsesControlMode)
+{
+  EXPECT_EQ(akVelocity()[0].ak_control, AkControl::Velocity);
+  EXPECT_THROW(parseJointConfig("j", {{"type", "ak_servo"}, {"can_id", "1"}, {"ak_control", "torque"}}),
+    std::invalid_argument);
+}

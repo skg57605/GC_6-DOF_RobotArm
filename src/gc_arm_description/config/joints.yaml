@@ -71,8 +71,11 @@ joints:
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
     effort_nm: 40.0
     ak_pole_pairs: 14          # 확인 (AK Config UI)
-    ak_internal_ratio: 36      # 확인 (Gear Param Ratio 36), Multi Mode, ID 101 / 1Mbps / Fdb 200 Hz
+    ak_internal_ratio: 36      # 확인 (Gear Param Ratio 36), Single 그대로(Multi 전환 금지: 92 명령 시 고속 회전), ID 101 / 1Mbps / Fdb 200 Hz
     startup_reference_deg: 90.0    # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
+    ak_control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
+    ak_velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
+    ak_velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
     ak_accel: 30000            # ERPM/s
     ak_torque_constant: 0.0    # 출력축 Nm/A, 0 = 미설정
 
@@ -89,8 +92,11 @@ joints:
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
     effort_nm: 20.0
     ak_pole_pairs: 14          # 확인 (AK Config UI)
-    ak_internal_ratio: 36      # 확인 (Gear Param Ratio 36), Multi Mode, ID 102 / 1Mbps / Fdb 200 Hz
+    ak_internal_ratio: 36      # 확인 (Gear Param Ratio 36), Single 그대로(Multi 전환 금지), ID 102 / 1Mbps / Fdb 200 Hz
     startup_reference_deg: -90.0   # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
+    ak_control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
+    ak_velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
+    ak_velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
     ak_accel: 30000
     ak_torque_constant: 0.0
 
@@ -125,6 +131,9 @@ joints:
     ak_pole_pairs: 14          # 확인 (AK Config UI)
     ak_internal_ratio: 10      # 확인 (Gear Param Ratio 10)
     startup_reference_deg: -90.0   # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
+    ak_control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
+    ak_velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
+    ak_velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
     ak_accel: 30000
     ak_torque_constant: 0.0
 

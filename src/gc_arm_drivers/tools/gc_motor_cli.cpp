@@ -516,10 +516,110 @@ int akComm(SocketCan & bus, uint8_t id, const Args & a)
   return 0;
 }
 
+/// 속도 루프(mode 3) + PC 위치 루프로 이동. 모터가 Single 모드여도 360° 경계를 넘어 이동 가능.
+/// 목표는 시작 피드백과 같은 좌표에서 이어 붙인(연속) 출력축 각도 [deg]: 예) 350°에서 400 → +50°
+int akVmove(SocketCan & bus, uint8_t id, const Args & a)
+{
+  if (a.pos.size() < 4) {
+    std::fprintf(stderr,
+      "사용법: ak <id> vmove <목표deg(연속)> [--kp 8] [--vmax 60] [--acc 240] [--tol 0.3] [--rate 100]\n"
+      "                     [--timeout_s 20] [--max_current 2.5] [--hold 초] [--pp 14] [--gear 36]\n"
+      "  출력축 기준. 속도 = kp × 오차, |속도| ≤ vmax [deg/s], 가속 ≤ acc [deg/s²]\n"
+      "  보호: 피드백 0.3 s 끊김, 과전류, 드라이버 에러, 목표 거리 + 30° 초과 이동 → 속도 0 후 중단\n");
+    return 1;
+  }
+  const double target = std::stod(a.pos[3]);
+  const double kp = a.num("kp", 8.0);
+  const double vmax = a.num("vmax", 60.0);
+  const double acc = a.num("acc", 240.0);
+  const double tol = a.num("tol", 0.3);
+  const double rate = a.num("rate", 100.0);
+  const double timeout_s = a.num("timeout_s", 20.0);
+  const double max_current = a.num("max_current", 2.5);
+  const double hold_s = a.num("hold", 0.0);
+  const double erpm_per_dps = a.num("pp", 14.0) * a.num("gear", 36.0) / 6.0;  // ERPM / (출력축 deg/s)
+
+  auto fb0 = waitAkFeedback(bus, id, milliseconds(1000));
+  if (!fb0) {
+    std::fprintf(stderr, "AK id=%u 피드백 없음\n", id);
+    return 1;
+  }
+  double prev_raw = fb0->position_deg, pos = fb0->position_deg;
+  const double start = pos;
+  std::optional<ak::servo::Feedback> last = fb0;
+  auto last_rx = Clock::now();
+  std::printf("시작 %.1f deg → 목표 %.1f deg (이동 %+.1f), kp %.1f, vmax %.0f deg/s, acc %.0f deg/s²\n",
+    start, target, target - start, kp, vmax, acc);
+
+  const auto dt = std::chrono::duration_cast<Clock::duration>(duration<double>(1.0 / rate));
+  double v_cmd = 0.0;
+  auto stop = [&](const char * why) {
+      const auto t_stop = Clock::now() + milliseconds(300);
+      while (Clock::now() < t_stop) {
+        sendFrame(bus, ak::servo::makeRpm(id, 0.0));
+        std::this_thread::sleep_for(milliseconds(10));
+      }
+      std::fprintf(stderr, "⛔ 중단: %s — 속도 0 후 송신 멈춤 (1 s 뒤 토크 해제). pos=%.1f deg\n", why, pos);
+      return 3;
+    };
+  const auto t0 = Clock::now();
+  std::optional<Clock::time_point> reached_at;
+  double next_print = 0.0;
+  auto next = Clock::now();
+  while (!g_stop) {
+    const double t = secondsSince(t0);
+    if (secondsSince(last_rx) > 0.3) {return stop("피드백 끊김");}
+    if (std::fabs(last->current_a) > max_current) {return stop("과전류 (걸림/기구 한계 의심)");}
+    if (last->error != 0) {return stop("드라이버 에러");}
+    if (std::fabs(pos - start) > std::fabs(target - start) + 30.0) {return stop("과이동");}
+    const double err = target - pos;
+    double v = std::clamp(kp * err, -vmax, vmax);
+    const double dv = acc / rate;
+    v = std::clamp(v, v_cmd - dv, v_cmd + dv);
+    v_cmd = v;
+    sendFrame(bus, ak::servo::makeRpm(id, v * erpm_per_dps));
+    if (t >= next_print) {
+      std::printf("  %5.2fs  연속 %8.1f deg (피드백 %6.1f)  오차 %+7.2f  명령 %+6.1f deg/s  cur=%5.2f A\n",
+        t, pos, last->position_deg, err, v, last->current_a);
+      next_print += 0.2;
+    }
+    if (!reached_at && std::fabs(err) < tol) {
+      reached_at = Clock::now();
+      std::printf("도달: 연속 %.1f deg, 피드백 %.1f deg (%.2f s)\n", pos, last->position_deg, t);
+      if (hold_s <= 0) {break;}
+    }
+    if (reached_at && secondsSince(*reached_at) >= hold_s) {
+      std::printf("유지 %.1f s 후: 연속 %.1f deg, 오차 %+.2f deg, cur=%.2f A\n", hold_s, pos, target - pos, last->current_a);
+      break;
+    }
+    if (!reached_at && t > timeout_s) {return stop("시간 초과");}
+    next += dt;
+    receiveUntil(bus, next, [&](const CanFrame & f) {
+        auto fb = ak::servo::parseFeedback(f);
+        if (fb && fb->driver_id == id) {
+          double d = fb->position_deg - prev_raw;
+          if (d > 180.0) {d -= 360.0;}
+          if (d < -180.0) {d += 360.0;}
+          pos += d;
+          prev_raw = fb->position_deg;
+          last = fb;
+          last_rx = Clock::now();
+        }
+        return false;
+      });
+  }
+  // 종료: 속도 0을 잠시 보내 정지 (이후 1 s 뒤 토크 해제)
+  for (int i = 0; i < 20; ++i) {
+    sendFrame(bus, ak::servo::makeRpm(id, 0.0));
+    std::this_thread::sleep_for(milliseconds(10));
+  }
+  return reached_at ? 0 : 2;
+}
+
 int cmdAk(SocketCan & bus, const Args & a)
 {
   if (a.pos.size() < 3) {
-    std::fprintf(stderr, "사용법: ak <id> <status|pos|posspd|move|rpm|current|brake|release|origin|sweep> ...\n");
+    std::fprintf(stderr, "사용법: ak <id> <status|pos|posspd|move|vmove|rpm|current|brake|release|origin|sweep> ...\n");
     return 1;
   }
   const uint8_t id = static_cast<uint8_t>(std::stoi(a.pos[1], nullptr, 0));
@@ -546,6 +646,9 @@ int cmdAk(SocketCan & bus, const Args & a)
   }
   if (sub == "move") {
     return akMove(bus, id, a);
+  }
+  if (sub == "vmove") {
+    return akVmove(bus, id, a);
   }
   if (sub == "comm") {
     return akComm(bus, id, a);
@@ -1208,6 +1311,7 @@ void printUsage()
   ak <id> current <A> | brake <A>           전류 / 브레이크 전류
   ak <id> release                           전류 0 (토크 해제 — 중력 부하 주의!)
   ak <id> origin [temp|default|perm --yes]  원점 설정
+  ak <id> vmove <deg> [--kp 8] [--vmax 60] [--acc 240] [--hold s]   속도 루프 + PC 위치 루프 (Single 모드에서 360° 경계 통과 가능)
   ak <id> comm <cmd> [byte...] --yes        실험: UART COMM 명령을 CAN 패킷 8로 전달 (예: 92 멀티턴 후보)
   ak <id> sweep <amp_deg> <period_s> [--cycles 3] [--rate 100] [--spd] [--acc] [--lookahead s] [--csv f]
 

@@ -139,15 +139,22 @@ candump -tz can0
 
 ## 3. 원점(홈) 전략
 
-### 3.000 ⚠️ 미해결: AK Multi-turn 모드가 저장되지 않음 (CubeMars 문의 중)
+### 3.000 AK Multi-turn 문제 → 속도 루프 + PC 위치 루프로 전환
 
 - AK Config UI의 Servo Control → Multi Mode는 GUI 세션 중에만 유효, 전원 재투입 시 Single 모드로 초기화
 - Single 모드: CAN 피드백이 [0, 360)으로 되돌아가고, 0/360 경계를 넘는 위치 명령은 **긴 쪽으로** 실행됨
   (실측 J2: 345° → 목표 5°에 -방향 출발, 359.2° → 379.3°에 352~360° 헌팅)
-- 외부 감속 때문에 출력축이 한 바퀴를 넘어야 함 (J2 ±480°, J3 ±270°, J5 ±309°) → Single 모드로는 사용 불가
-- 드라이버 보호: 피드백 360° 되돌림을 감지하면 오류(0xE2)로 정지 (`ak_require_multi_turn`, 기본 true)
-- **임시 운용**: 모터 전원 투입 후 ROS 실행 전에 AK Config UI로 각 AK의 Multi Mode 설정
-- 대안 (답신에 따라): MIT 모드 / 속도 명령 + 드라이버 위치 제어
+- 외부 감속 때문에 출력축이 한 바퀴를 넘어야 함 (J2 ±480°, J3 ±270°, J5 ±309°) → Single 모드 위치 명령으로는 사용 불가
+- **Multi 전환 명령 확인 (UART `02 05 5C 00 00 00 00 9E 19 03` = COMM_SET_POS_MULTI(92) + int32 0)**:
+  - VESC CAN 전달 패킷 8(`(8<<8)|id`, data `00 00 5C 00 00 00 00`)로도 모터가 처리함
+  - 그러나 전환 순간 모터가 **약 -22000 ERPM(출력축 약 265°/s)으로 회전**, 1 s 타임아웃까지 계속 돎 (GUI에서도 동일)
+  - → 자동 전환·GUI 전환 모두 실기 운용 금지
+- **채택: `ak_control: velocity`** — 모터에는 속도 명령(mode 3)만 송신, 위치 루프는 드라이버
+  - 속도 = 속도 명령 + kp × (목표 - 현재), |속도| ≤ max_velocity, 가속 ≤ ak_velocity_accel
+  - 피드백 되돌림은 드라이버가 이어 붙임 (Single 그대로, 0xE2 검사 생략)
+  - 정지/비활성화 시 유지 스레드가 같은 법칙으로 마지막 목표 유지 (피드백 끊기면 속도 0)
+  - 현장 확인: `gc_motor_cli ak <id> vmove <연속deg>`
+- `ak_control: position`은 Multi 모드 전제 (Single이면 0xE2로 정지)
 
 ### 3.00 MKS 실기 확인 결과 (J4, 42D)
 

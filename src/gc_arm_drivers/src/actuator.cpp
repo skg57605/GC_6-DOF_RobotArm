@@ -1,5 +1,6 @@
 #include "gc_arm_drivers/actuator.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -34,8 +35,37 @@ void MockActuator::setPosition(double q)
 }
 
 // ------------------------------------------------------------------ AK Servo
+void AkServoActuator::velocityCommand(double target, double v_ff, std::vector<CanFrame> & out)
+{
+  const auto now = SteadyClock::now();
+  const double err = target - state_.position;
+  double v = v_ff + config_.ak_velocity_kp * err;
+  if (v_ff == 0.0 && std::fabs(err) < config_.ak_velocity_deadband) {
+    v = 0.0;
+  }
+  v = std::clamp(v, -config_.max_velocity, config_.max_velocity);
+  // 가속 제한 (주기 간격이 길면 50 ms로 간주: 재시작 직후 급가속 방지)
+  double dt = 0.05;
+  if (last_v_time_) {
+    dt = std::clamp(std::chrono::duration<double>(now - *last_v_time_).count(), 0.0, 0.05);
+  }
+  const double dv = config_.ak_velocity_accel * dt;
+  v = std::clamp(v, last_v_cmd_ - dv, last_v_cmd_ + dv);
+  last_v_cmd_ = v;
+  last_v_time_ = now;
+  hold_target_ = target;
+  const double erpm = conv::akRadSToErpm(config_, conv::jointVelToActuator(config_, v));
+  out.push_back(ak::servo::makeRpm(static_cast<uint8_t>(config_.can_id), erpm));
+}
+
 void AkServoActuator::commandFrames(double position, double velocity, std::vector<CanFrame> & out)
 {
+  if (config_.ak_control == AkControl::Velocity) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (!state_.valid) {return;}
+    velocityCommand(conv::clampPosition(config_, position), std::isnan(velocity) ? 0.0 : velocity, out);
+    return;
+  }
   const double q = conv::leadPosition(config_, position, velocity);
   double turn_offset = 0.0;
   double measured = 0.0;
@@ -58,6 +88,19 @@ void AkServoActuator::commandFrames(double position, double velocity, std::vecto
 void AkServoActuator::holdFrames(std::vector<CanFrame> & out)
 {
   std::lock_guard<std::mutex> lk(mutex_);
+  if (config_.ak_control == AkControl::Velocity) {
+    if (!state_.valid) {return;}
+    if (!hold_target_) {hold_target_ = state_.position;}
+    const double age = std::chrono::duration<double>(SteadyClock::now() - state_.stamp).count();
+    if (age > 5 * config_.feedback_timeout) {
+      // 피드백이 끊기면 위치 루프를 돌릴 수 없음 → 속도 0 (모터 속도 루프가 정지 유지)
+      last_v_cmd_ = 0.0;
+      out.push_back(ak::servo::makeRpm(static_cast<uint8_t>(config_.can_id), 0.0));
+      return;
+    }
+    velocityCommand(*hold_target_, 0.0, out);
+    return;
+  }
   if (last_command_) {
     out.push_back(*last_command_);
     return;
@@ -84,7 +127,8 @@ bool AkServoActuator::handleFrame(const CanFrame & frame, SteadyClock::time_poin
     double d = fb->position_deg - last_raw_deg_;
     if (std::fabs(d) > 180.0) {
       // 값이 한 번에 180° 넘게 바뀜 = 360° 되돌림 (Multi-turn에서는 발생하지 않음)
-      if (config_.ak_require_multi_turn) {single_turn_detected_ = true;}
+      // 속도 제어는 모터 위치 루프를 쓰지 않으므로 되돌림이 정상
+      if (config_.ak_require_multi_turn && config_.ak_control == AkControl::Position) {single_turn_detected_ = true;}
     }
     if (d > 180.0) {d -= 360.0;}
     if (d < -180.0) {d += 360.0;}

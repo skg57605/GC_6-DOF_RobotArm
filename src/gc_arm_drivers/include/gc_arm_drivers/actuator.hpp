@@ -91,6 +91,9 @@ public:
 ///    (피드백이 0~360°로 되돌아가거나 int16 범위를 넘는 경우 모두 대응)
 ///  - resolveStartup(): startup_reference에 가장 가까운 회전수를 골라 turn_offset(360° 배수)을 정함.
 ///    명령은 다시 모터 기준 각도(= 관절 환산 각도 - turn_offset)로 보낸다.
+///
+/// ak_control = Velocity: 매 주기 속도 명령(mode 3) = v_cmd + kp × (목표 - 현재), 속도·가속 제한.
+///  모터 위치 루프를 쓰지 않으므로 Single/Multi 설정과 무관. 유지 스레드도 같은 법칙으로 마지막 목표를 유지.
 class AkServoActuator : public Actuator
 {
 public:
@@ -115,6 +118,12 @@ private:
   double turn_offset_deg_{0.0}; // 360° 배수
   std::optional<CanFrame> last_command_;
   bool single_turn_detected_{false};
+
+  // Velocity 제어
+  void velocityCommand(double target, double v_ff, std::vector<CanFrame> & out);  // mutex_ 잡은 상태로 호출
+  std::optional<double> hold_target_;      // 관절 [rad]
+  double last_v_cmd_{0.0};                 // 관절 [rad/s]
+  std::optional<SteadyClock::time_point> last_v_time_;
 };
 
 /// MKS SERVO42D/57D. 명령 = 0xF5 절대위치(축 좌표), 상태 = 0x31 폴링 + 위치 미분 속도

@@ -126,8 +126,12 @@ python3 src/gc_arm_description/scripts/compute_collision_matrix.py /tmp/gc_arm.u
   (부호가 틀리면 활성화 직후 거울 위치로 이동)
 - **MKS는 전원 투입 시 엔코더가 0** → 전원 투입 자세가 영점. MKS 관절은 항상 시작/종료 자세에서 전원을 켤 것.
   운용 중 MKS 리셋은 엔코더 급변으로 감지해 정지
-- ⚠️ **AK Multi-turn 모드가 전원 재투입 시 초기화됨 (CubeMars 문의 중)**: ROS 실행 전 AK Config UI에서 각 AK의 Multi Mode를 선택할 것.
-  Single 모드에서는 0/360° 경계를 넘는 명령이 반대 방향으로 실행되므로, 드라이버가 360° 되돌림을 감지하면 정지함
+- **AK 제어 = 속도 루프 + PC 위치 루프 (`ak_control: velocity`, 기본 설정)**:
+  모터에는 속도 명령(mode 3)만 보내고, 위치는 드라이버가 피드백을 이어 붙여 계산한다 → 모터 Single 모드 그대로 사용.
+  - ⚠️ **AK Config UI의 Multi Mode 전환(UART 92) 금지**: 전환 순간 모터가 최고속(약 22000 ERPM)으로 회전함(실기 확인).
+    CAN 전달(`gc_motor_cli ak <id> comm 92`)도 같음
+  - `ak_control: position`(모터 위치 루프)은 Multi 모드가 필요하며, Single에서는 0/360° 경계에서 드라이버가 정지시킨다(0xE2)
+  - 현장 시험: `gc_motor_cli ak <id> vmove <연속deg>` (360° 경계 통과 확인용)
 - **MKS 명령 응답(CanRsp) 끄기**: `gc_motor_cli mks <id> set-response 0 0 --yes`. 켜 두면 엔코더 읽기 응답이 10~20% 누락됨
 - **가동범위 밖에서 시작하면 기동 거부** (첫 명령이 범위 끝으로 클램프되어 크게 움직이는 것 방지)
 - 명령 위치는 `joints.yaml`의 가동범위로 클램프, 모터 속도는 `max_velocity_deg_s` 이내로 제한
