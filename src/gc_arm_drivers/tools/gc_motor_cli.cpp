@@ -324,7 +324,8 @@ int akMove(SocketCan & bus, uint8_t id, const Args & a)
     std::fprintf(stderr,
       "사용법: ak <id> move <목표deg> [--spd 3000] [--acc 10000] [--rate 100] [--tol 0.5] [--timeout_s 15]\n"
       "                    [--max_current 2.5] [--hold 초] [--observe 초] [--short_path_guard]\n"
-      "  보호: 피드백 0.3 s 끊김 또는 |전류| > max_current 이면 즉시 송신 중단\n"
+      "  보호: 피드백 0.3 s 끊김 또는 |전류| > max_current 이면 즉시 송신 중단,\n"
+      "        목표 거리 + 30° 이상 돌면 속도 0 명령 후 중단(과이동)\n"
       "  --hold    : 도달 후 목표를 계속 송신하며 유지하는 시간\n"
       "  --observe : 이후 송신을 멈추고 위치·전류 관찰 (모터 timeout 동작 확인용)\n");
     return 1;
@@ -342,6 +343,7 @@ int akMove(SocketCan & bus, uint8_t id, const Args & a)
   // 실제 이동량(360 경계를 이어 붙인 값)이 최단 경로 반대 방향으로 3° 넘거나, 최단 거리 + 10°를 넘으면 중단
   const bool short_guard = a.has("short_path_guard");
   constexpr double kFeedbackLossS = 0.3;
+  constexpr double kOvertravelDeg = 30.0;
 
   auto fb0 = waitAkFeedback(bus, id, milliseconds(1000));
   if (!fb0) {
@@ -411,6 +413,19 @@ int akMove(SocketCan & bus, uint8_t id, const Args & a)
     if (dr < -180.0) {dr += 360.0;}
     travel += dr;
     prev_raw = last->position_deg;
+    // 과이동 가드(항상): 목표까지 거리보다 크게 더 돌면 모터의 위치 기준이 피드백과 다름(모드 이상) → 속도 0으로 정지
+    if (std::fabs(travel) > std::fabs(target - start_raw) + kOvertravelDeg) {
+      const auto t_stop = Clock::now() + milliseconds(300);
+      while (Clock::now() < t_stop) {
+        sendFrame(bus, ak::servo::makeRpm(id, 0.0));
+        std::this_thread::sleep_for(milliseconds(10));
+      }
+      std::fprintf(stderr,
+        "⛔ 과이동: 실제 이동 %+.1f deg > 예상 %.1f deg + %.0f → 속도 0 후 송신 중단 (1 s 뒤 토크 해제)\n"
+        "   모터 내부 위치 기준이 피드백과 다름 → 모터 전원 재투입 권장\n",
+        travel, std::fabs(target - start_raw), kOvertravelDeg);
+      return 5;
+    }
     if (short_guard) {
       const double dir = d_short >= 0 ? 1.0 : -1.0;
       if (travel * dir < -3.0 || std::fabs(travel) > std::fabs(d_short) + 10.0) {
@@ -469,7 +484,8 @@ int akComm(SocketCan & bus, uint8_t id, const Args & a)
     return 1;
   }
   if (!a.has("yes")) {
-    std::fprintf(stderr, "펌웨어가 지원하지 않는 실험 명령입니다. 관절이 자유롭게 움직여도 되는 상태에서 --yes 추가\n");
+    std::fprintf(stderr, "⚠ 실험 명령: 실기에서 92 송신 직후 모터가 고속 회전함(인자 형식 미확인).\n"
+      "  링크를 분리해 모터가 자유롭게 돌아도 되는 상태에서만 --yes 추가\n");
     return 1;
   }
   CanFrame f;
