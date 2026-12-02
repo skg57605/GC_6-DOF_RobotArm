@@ -146,9 +146,12 @@ private:
 ///
 /// control = Velocity: 0xF6 속도 명령 + 위치 루프(VelocityLoop). 0xF5를 매 주기 보내면 MKS가 명령마다
 ///  가감속·정지를 반복해 "가다 서다" 끊김이 생김(실기) → 속도만 연속으로 바꿔 부드럽게 구동.
-///  rpm 부호 = mks_speed_sign × mks_encoder_sign × (명령 좌표 속도). 1 rpm 미만 명령은 ±1 rpm으로 올림.
-///  ⚠ MKS는 마지막 속도를 계속 유지 → 비활성화/정리 시 속도 0 송신, 유지 스레드에서 위치 루프 계속.
-///    프로세스 강제 종료·USB 단선 시에는 움직이던 속도로 계속 돌 수 있음 (하드웨어 E-stop 필수)
+///  rpm 부호 = mks_speed_sign × mks_encoder_sign × (명령 좌표 속도).
+///  0xF6 해상도는 1 rpm(직결 J1이면 관절 6°/s)이라 목표 근처에서 속도 루프를 계속 돌리면 ±1 rpm 펄스로
+///  움찔거림(실기 J1) → 속도 명령이 없고 오차가 "1 rpm 상당 오차"(모터축 약 0.75°) 이내면 0xF5 절대위치로
+///  넘겨 MKS 자체 위치 루프로 정지·유지. 다시 움직일 때(속도 명령 ≠ 0 또는 오차 2배 초과) 0xF6으로 복귀.
+///  비활성화/정리 시에도 현재 위치 0xF5 → 정지 상태에서 통신이 끊겨도 그 자리 유지.
+///  ⚠ 움직이는 중 프로세스 강제 종료·USB 단선 시에는 마지막 속도로 계속 돌 수 있음 (하드웨어 E-stop 필수)
 ///
 /// MKS는 명령이 끊겨도 마지막 목표를 유지하므로, 목표(축 좌표)가 바뀌지 않으면 0xF5를 다시
 /// 보내지 않는다(버스 트래픽·상태 응답 감소). 혹시 모를 프레임 손실에 대비해 kResendPeriod마다 재송신.
@@ -166,6 +169,8 @@ public:
   static constexpr std::chrono::milliseconds kResendPeriod{500};
   /// 속도 명령이 바뀌지 않아도 재송신하는 주기 (프레임 손실 대비)
   static constexpr std::chrono::milliseconds kSpeedResendPeriod{200};
+  /// 속도→위치 유지 전환 시 0xF5 속도 [rpm] (남은 오차는 모터축 1° 미만)
+  static constexpr uint16_t kSettleRpm{10};
   /// 엔코더 비정상 점프(드라이버 리셋 의심) 에러 코드. 한 번 발생하면 재구성 전까지 유지
   static constexpr uint8_t kEncoderJumpError = 0xE1;
 
@@ -179,6 +184,10 @@ private:
 
   // Velocity 제어 (mutex_ 잡은 상태로 호출)
   void speedFrame(double v_joint, bool force, std::vector<CanFrame> & out);
+  void positionHoldFrame(double target, bool force, std::vector<CanFrame> & out);
+  bool pos_hold_{false};          // 0xF5로 정지·유지 중
+  std::optional<int32_t> hold_axis_;
+  SteadyClock::time_point hold_axis_time_{};
   VelocityLoop vloop_;
   std::optional<double> hold_target_;
   std::optional<int> last_rpm_;

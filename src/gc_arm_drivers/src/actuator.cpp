@@ -202,16 +202,15 @@ void MksActuator::activateFrames(std::vector<CanFrame> & out)
   std::lock_guard<std::mutex> lk(mutex_);
   last_sent_axis_.reset();  // 활성화 후 첫 명령은 반드시 송신
   last_rpm_.reset();
+  pos_hold_ = false;
+  hold_axis_.reset();
 }
 
 void MksActuator::speedFrame(double v_joint, bool force, std::vector<CanFrame> & out)
 {
   const double rpm_act = conv::radSToRpm(conv::jointVelToActuator(config_, v_joint));
   const double raw = config_.mks_speed_sign * config_.mks_encoder_sign * rpm_act;
-  long r = std::lround(raw);
-  if (r == 0 && v_joint != 0.0) {
-    r = raw > 0 ? 1 : -1;  // 1 rpm 미만은 올림 (데드밴드 밖 작은 오차도 수렴)
-  }
+  long r = std::lround(raw);  // 0.5 rpm 미만은 0 (목표 근처는 0xF5 위치 유지가 담당)
   r = std::clamp(r, -static_cast<long>(config_.mks_max_rpm), static_cast<long>(config_.mks_max_rpm));
   const int rpm = static_cast<int>(r);
   const auto now = SteadyClock::now();
@@ -223,15 +222,36 @@ void MksActuator::speedFrame(double v_joint, bool force, std::vector<CanFrame> &
   last_rpm_time_ = now;
 }
 
+void MksActuator::positionHoldFrame(double target, bool force, std::vector<CanFrame> & out)
+{
+  const int32_t axis = static_cast<int32_t>(
+    std::lround(conv::mksRadToCounts(conv::jointToActuator(config_, conv::clampPosition(config_, target)))));
+  const auto now = SteadyClock::now();
+  if (!force && pos_hold_ && hold_axis_ && *hold_axis_ == axis && now - hold_axis_time_ < kResendPeriod) {
+    return;
+  }
+  out.push_back(mks::makePosAbsAxis(
+      config_.can_id, std::min<uint16_t>(kSettleRpm, config_.mks_max_rpm), config_.mks_acc, axis));
+  pos_hold_ = true;
+  hold_axis_ = axis;
+  hold_axis_time_ = now;
+  vloop_.stopped();
+  last_rpm_.reset();  // 다음 0xF6은 반드시 송신
+}
+
 void MksActuator::deactivateFrames(std::vector<CanFrame> & out)
 {
   if (config_.control != ControlMode::Velocity) {
     return;  // 위치 모드: MKS가 마지막 목표를 유지
   }
   std::lock_guard<std::mutex> lk(mutex_);
-  vloop_.stopped();
-  speedFrame(0.0, true, out);  // 마지막 속도로 계속 돌지 않게 즉시 정지
-  if (state_.valid) {hold_target_ = state_.position;}  // 남은 목표로 계속 가지 않고 그 자리에서 유지
+  if (!state_.valid) {
+    speedFrame(0.0, true, out);
+    return;
+  }
+  // 남은 목표로 계속 가지 않고 그 자리에서 MKS 위치 루프로 정지·유지 (통신이 끊겨도 유지됨)
+  hold_target_ = state_.position;
+  positionHoldFrame(state_.position, true, out);
 }
 
 void MksActuator::holdFrames(std::vector<CanFrame> & out)
@@ -239,17 +259,11 @@ void MksActuator::holdFrames(std::vector<CanFrame> & out)
   if (config_.control != ControlMode::Velocity) {
     return;
   }
-  out.push_back(mks::makeReadEncoderAddition(config_.can_id));  // 유지 중에도 위치 갱신
+  out.push_back(mks::makeReadEncoderAddition(config_.can_id));  // 유지 중에도 위치 갱신 (상태 표시용)
   std::lock_guard<std::mutex> lk(mutex_);
-  if (!state_.valid) {return;}
-  if (!hold_target_) {hold_target_ = state_.position;}
-  const double age = std::chrono::duration<double>(SteadyClock::now() - state_.stamp).count();
-  if (age > 5 * config_.feedback_timeout) {
-    vloop_.stopped();
-    speedFrame(0.0, false, out);  // 피드백 없음 → 정지 유지
-    return;
+  if (!pos_hold_ && state_.valid) {
+    positionHoldFrame(hold_target_.value_or(state_.position), true, out);
   }
-  speedFrame(vloop_.update(config_, *hold_target_, state_.position, 0.0, SteadyClock::now()), false, out);
 }
 
 void MksActuator::pollFrames(std::vector<CanFrame> & out)
@@ -263,10 +277,19 @@ void MksActuator::commandFrames(double position, double velocity, std::vector<Ca
     std::lock_guard<std::mutex> lk(mutex_);
     if (!state_.valid) {return;}
     const double target = conv::clampPosition(config_, position);
+    const double v_ff = std::isnan(velocity) ? 0.0 : velocity;
     hold_target_ = target;
-    const double v = vloop_.update(
-      config_, target, state_.position, std::isnan(velocity) ? 0.0 : velocity, SteadyClock::now());
-    speedFrame(v, false, out);
+    const double err = target - state_.position;
+    // 1 rpm에 해당하는 관절 위치 오차 (kp 기준): 이보다 작으면 0xF6으로는 미세 제어 불가
+    const double settle = std::max(
+      config_.velocity_deadband, conv::kPi / 30.0 / config_.ratio / config_.velocity_kp);
+    const bool want_hold = v_ff == 0.0 && std::fabs(err) < (pos_hold_ ? 2.0 * settle : settle);
+    if (want_hold) {
+      positionHoldFrame(target, false, out);
+      return;
+    }
+    pos_hold_ = false;
+    speedFrame(vloop_.update(config_, target, state_.position, v_ff, SteadyClock::now()), false, out);
     return;
   }
   const double q = conv::leadPosition(config_, position, velocity);

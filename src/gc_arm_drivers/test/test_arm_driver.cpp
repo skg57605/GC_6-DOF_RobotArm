@@ -691,3 +691,25 @@ TEST(MksVelocity, ParsesSpeedSign)
   EXPECT_THROW(parseJointConfig("j", {{"type", "mks"}, {"can_id", "1"}, {"mks_speed_sign", "2"}}),
     std::invalid_argument);
 }
+
+TEST(MksVelocity, DirectDriveSettlesWithoutTwitching)
+{
+  // 직결(J1): 1 rpm = 6°/s → 목표 근처에서는 0xF5 위치 유지로 넘어가 ±1 rpm 펄스가 없어야 함
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(1, 1, 1.0)}, &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 0.2, 1500ms);
+  std::vector<double> pos = {0.2}, vel = {std::nan("")};
+  std::vector<ActuatorState> st;
+  int moving = 0;
+  for (int i = 0; i < 100; ++i) {
+    d.read(st, &err);
+    ASSERT_TRUE(d.write(pos, vel, &err)) << err;
+    if (std::fabs(d.simulatedBus()->mksVelocityCps(2)) > 1.0) {++moving;}
+    std::this_thread::sleep_for(10ms);
+  }
+  EXPECT_EQ(moving, 0);
+  d.read(st, &err);
+  EXPECT_NEAR(st[0].position, 0.2, 0.0015);
+}

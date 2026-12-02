@@ -129,7 +129,8 @@ python3 src/gc_arm_description/scripts/compute_collision_matrix.py /tmp/gc_arm.u
 - **관절 제어 = 모터 속도 명령 + PC 위치 루프 (`control: velocity`, AK·MKS 공통 기본 설정)**:
   속도 = 궤적 속도 + `velocity_kp` × 위치 오차, `max_velocity_deg_s`·`velocity_accel_deg_s2`로 제한.
   - AK: 속도 명령(mode 3) → 모터 Single 모드 그대로 사용 (회전수는 드라이버가 이어 붙임)
-  - MKS: 0xF6 → 0xF5 연속 송신 때의 "가다 서다" 끊김 없음. **`mks_speed_sign` 필수** (`gc_motor_cli mks <id> signcheck`가 출력)
+  - MKS: 움직일 때 0xF6 → 0xF5 연속 송신 때의 "가다 서다" 끊김 없음. 목표 근처에서 멈출 때는 0xF5로 넘겨 MKS 위치 루프로 유지
+    (0xF6 해상도 1 rpm 때문에 정지 중 움찔거림 방지). **`mks_speed_sign` 필수** (`gc_motor_cli mks <id> signcheck`가 출력)
   - 비활성화·오류 시 그 자리에서 정지 후 유지 스레드가 위치 유지. 종료(cleanup) 시 MKS에 속도 0 송신
   - ⚠️ MKS는 마지막 속도를 계속 유지 → 프로세스 강제 종료·USB 단선 시 움직이던 속도로 계속 돌 수 있음 (하드웨어 E-stop 필수)
   - ⚠️ **AK Config UI의 Multi Mode 전환(UART 92) 금지**: 전환 순간 모터가 최고속(약 22000 ERPM)으로 회전함(실기 확인)
