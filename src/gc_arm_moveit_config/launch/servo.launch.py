@@ -35,6 +35,9 @@ def launch_setup(context):
         .robot_description_semantic(file_path="config/gc_arm.srdf")
         .robot_description_kinematics(file_path="config/kinematics.yaml")
         .joint_limits(file_path="config/joint_limits.yaml")
+        .trajectory_execution(file_path="config/moveit_controllers.yaml")
+        # 지정하지 않으면 기본 파이프라인(ompl+pilz+chomp...)을 찾다가 pilz_cartesian_limits.yaml 없음으로 실패
+        .planning_pipelines(pipelines=["ompl"])
         .to_moveit_configs()
     )
 
