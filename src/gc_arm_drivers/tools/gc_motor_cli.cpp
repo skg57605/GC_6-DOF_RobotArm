@@ -458,6 +458,48 @@ int akMove(SocketCan & bus, uint8_t id, const Args & a)
   return reached ? 0 : 2;
 }
 
+/// 실험: UART(COMM_*) 명령을 VESC 방식 CAN 전달 패킷(CAN_PACKET_PROCESS_SHORT_BUFFER = 8)으로 송신.
+/// CubeMars 설명서의 COMM_SET_POS_MULTI(92) 등은 UART 프로토콜 명령이며, CAN 전달 지원 여부는 미확인.
+int akComm(SocketCan & bus, uint8_t id, const Args & a)
+{
+  if (a.pos.size() < 4) {
+    std::fprintf(stderr,
+      "사용법: ak <id> comm <cmd> [byte ...] [--yes]   (실험: UART COMM 명령을 CAN 패킷 8로 전달)\n"
+      "  예) ak 101 comm 92   COMM_SET_POS_MULTI 후보\n");
+    return 1;
+  }
+  if (!a.has("yes")) {
+    std::fprintf(stderr, "펌웨어가 지원하지 않는 실험 명령입니다. 관절이 자유롭게 움직여도 되는 상태에서 --yes 추가\n");
+    return 1;
+  }
+  CanFrame f;
+  f.extended = true;
+  f.id = (8u << 8) | id;
+  f.data[0] = 0;  // 응답 받을 송신자 ID (PC = 0)
+  f.data[1] = 0;  // send mode 0: 처리 후 응답
+  size_t n = 2;
+  for (size_t i = 3; i < a.pos.size() && n < 8; ++i) {
+    f.data[n++] = static_cast<uint8_t>(std::stoi(a.pos[i], nullptr, 0));
+  }
+  f.dlc = static_cast<uint8_t>(n);
+
+  auto before = waitAkFeedback(bus, id, milliseconds(500));
+  if (before) {std::printf("송신 전: "); printAkFeedback(*before);}
+  std::printf("송신: %s\n", toString(f).c_str());
+  if (!sendFrame(bus, f)) {return 1;}
+  int others = 0;
+  receiveUntil(bus, Clock::now() + milliseconds(500), [&](const CanFrame & r) {
+      if (!r.error && r.extended && (r.id >> 8) != ak::servo::kFeedbackPacketId) {
+        std::printf("응답 후보: %s\n", toString(r).c_str());
+        ++others;
+      }
+      return false;
+    });
+  if (others == 0) {std::printf("피드백 외 응답 없음 (명령 무시되었을 수 있음)\n");}
+  if (auto after = waitAkFeedback(bus, id, milliseconds(500))) {std::printf("송신 후: "); printAkFeedback(*after);}
+  return 0;
+}
+
 int cmdAk(SocketCan & bus, const Args & a)
 {
   if (a.pos.size() < 3) {
@@ -488,6 +530,9 @@ int cmdAk(SocketCan & bus, const Args & a)
   }
   if (sub == "move") {
     return akMove(bus, id, a);
+  }
+  if (sub == "comm") {
+    return akComm(bus, id, a);
   }
 
   CanFrame f;
@@ -1147,6 +1192,7 @@ void printUsage()
   ak <id> current <A> | brake <A>           전류 / 브레이크 전류
   ak <id> release                           전류 0 (토크 해제 — 중력 부하 주의!)
   ak <id> origin [temp|default|perm --yes]  원점 설정
+  ak <id> comm <cmd> [byte...] --yes        실험: UART COMM 명령을 CAN 패킷 8로 전달 (예: 92 멀티턴 후보)
   ak <id> sweep <amp_deg> <period_s> [--cycles 3] [--rate 100] [--spd] [--acc] [--lookahead s] [--csv f]
 
   mks <id> read                             엔코더/속도/상태/보호 조회 + 응답시간
