@@ -70,7 +70,7 @@ joints:
     type: ak_servo
     can_id: 101
     ratio: 2.3157894736842106  # 44/19
-    direction: 1               # TODO 44/19 구동 방식으로 재확인 (기어 1단이면 반대일 수 있음): 모터 + = 상완 상승 = URDF +q2
+    direction: -1              # 실측: 기어 1단(44/19)으로 회전 반전 → 모터 - = 상완 상승 = URDF +q2
     offset_deg: 90.0           # 실측: upright(상완 수직, q2=90°)에서 AK 원점 설정(모터 0°)
     lower_deg: -10.0      # CAD 접촉(팔 편 상태) -23.3 / 203.3 → 여유 13°. 90 = 수직
     upper_deg: 190.0
@@ -91,7 +91,7 @@ joints:
     type: ak_servo
     can_id: 102
     ratio: 1.0
-    direction: 1               # TODO 직결 구조로 재확인: 모터 + = 전완 상승 = URDF +q3
+    direction: 1               # 실측 확인: 모터 + = 전완 상승 = URDF +q3 (직결)
     offset_deg: 0.0            # 실측: upright(전완-상완 일직선, q3=0)에서 AK 원점 설정(모터 0°)
     lower_deg: -135.0      # CAD 접촉(상완-전완) ±146.5 → 여유 11.5°
     upper_deg: 135.0
@@ -125,7 +125,7 @@ joints:
     velocity_kp: 8.0
     velocity_accel_deg_s2: 300.0
     mks_encoder_sign: -1          # 실측: 0xF4 +20° → 엔코더 -20°, 0xF5 -10° → 엔코더 +9.9°
-    # mks_speed_sign: 1           # TODO signcheck로 확인 후 주석 해제 (미설정이면 기동 거부)
+    mks_speed_sign: 1             # 실측 signcheck
 
   joint5:                      # 손목 굽힘 — AK45-10 + 외부 18/7
     enabled: false
@@ -166,4 +166,4 @@ joints:
     velocity_kp: 8.0
     velocity_accel_deg_s2: 300.0
     mks_encoder_sign: 1           # 실측 signcheck: +10° → +10.55° (부호 같음)
-    # mks_speed_sign: 1           # TODO signcheck로 확인 후 주석 해제 (미설정이면 기동 거부)
+    mks_speed_sign: -1            # 실측 signcheck
