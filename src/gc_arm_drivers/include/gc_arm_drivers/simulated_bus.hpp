@@ -42,6 +42,9 @@ public:
   /// true면 0xF6 속도 명령 방향을 반대로 (실기 J1: +rpm → 엔코더 감소)
   void setMksSpeedInverted(uint16_t id, bool inverted);
   double mksVelocityCps(uint16_t id) const;
+  /// 외란/오버슈트 흉내: 실제 위치만 delta_counts 이동 (목표는 그대로)
+  void nudgeMks(uint16_t id, double delta_counts);
+  bool mksPositionMode(uint16_t id) const;  ///< 마지막 명령이 0xF5/0xF4(위치)인지
   /// MKS 드라이버 리셋(전원 순단) 재현: 엔코더 0, enable 해제
   void resetMks(uint16_t id);
   /// AK가 명령 timeout으로 토크를 해제했는지 (실기: 명령 1 s 끊기면 해제)

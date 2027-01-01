@@ -187,6 +187,7 @@ private:
   void positionHoldFrame(double target, bool force, std::vector<CanFrame> & out);
   bool pos_hold_{false};          // 0xF5로 정지·유지 중
   std::optional<int32_t> hold_axis_;
+  std::optional<double> hold_cmd_;  // 0xF5 유지에 들어갈 때의 관절 목표 (유지 중에는 고정)
   SteadyClock::time_point hold_axis_time_{};
   VelocityLoop vloop_;
   std::optional<double> hold_target_;

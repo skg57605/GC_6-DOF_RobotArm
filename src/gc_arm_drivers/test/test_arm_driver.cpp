@@ -713,3 +713,33 @@ TEST(MksVelocity, DirectDriveSettlesWithoutTwitching)
   d.read(st, &err);
   EXPECT_NEAR(st[0].position, 0.2, 0.0015);
 }
+
+TEST(MksVelocity, HoldStaysLatchedWhenDisturbed)
+{
+  // 0xF5 유지 중 오버슈트/외란으로 오차가 커져도 명령 목표가 그대로면 0xF6으로 돌아가지 않아야 함
+  // (돌아가면 직결 J1에서 0xF6 ↔ 0xF5 헌팅 → 계속 진동)
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(1, 1, 1.0)}, &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 0.2, 1500ms);
+  ASSERT_TRUE(d.simulatedBus()->mksPositionMode(2));
+  // 모터축 약 3° (약 137 counts) 밀어냄 → 2×settle(1.5°)보다 큼
+  d.simulatedBus()->nudgeMks(2, 137.0);
+  std::vector<double> pos = {0.2}, vel = {0.0};
+  std::vector<ActuatorState> st;
+  for (int i = 0; i < 100; ++i) {
+    d.read(st, &err);
+    ASSERT_TRUE(d.write(pos, vel, &err)) << err;
+    EXPECT_TRUE(d.simulatedBus()->mksPositionMode(2)) << "i=" << i;
+    std::this_thread::sleep_for(10ms);
+  }
+  d.read(st, &err);
+  EXPECT_NEAR(st[0].position, 0.2, 0.0015);  // MKS 자체 위치 루프로 복귀
+  // 명령이 움직이면 다시 속도 제어로
+  pos = {0.3}; vel = {0.5};
+  d.read(st, &err);
+  ASSERT_TRUE(d.write(pos, vel, &err)) << err;
+  std::this_thread::sleep_for(20ms);
+  EXPECT_FALSE(d.simulatedBus()->mksPositionMode(2));
+}

@@ -117,6 +117,19 @@ double SimulatedBus::mksVelocityCps(uint16_t id) const
   return it == mks_.end() ? 0.0 : it->second.vel_cps;
 }
 
+void SimulatedBus::nudgeMks(uint16_t id, double delta_counts)
+{
+  std::lock_guard<std::mutex> lk(mutex_);
+  mks_[id].counts += delta_counts;
+}
+
+bool SimulatedBus::mksPositionMode(uint16_t id) const
+{
+  std::lock_guard<std::mutex> lk(mutex_);
+  auto it = mks_.find(id);
+  return it != mks_.end() && it->second.position_mode;
+}
+
 bool SimulatedBus::mksEnabled(uint16_t id) const
 {
   std::lock_guard<std::mutex> lk(mutex_);

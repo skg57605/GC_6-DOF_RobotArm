@@ -204,6 +204,7 @@ void MksActuator::activateFrames(std::vector<CanFrame> & out)
   last_rpm_.reset();
   pos_hold_ = false;
   hold_axis_.reset();
+  hold_cmd_.reset();
 }
 
 void MksActuator::speedFrame(double v_joint, bool force, std::vector<CanFrame> & out)
@@ -233,6 +234,7 @@ void MksActuator::positionHoldFrame(double target, bool force, std::vector<CanFr
   out.push_back(mks::makePosAbsAxis(
       config_.can_id, std::min<uint16_t>(kSettleRpm, config_.mks_max_rpm), config_.mks_acc, axis));
   pos_hold_ = true;
+  hold_cmd_ = target;
   hold_axis_ = axis;
   hold_axis_time_ = now;
   vloop_.stopped();
@@ -283,9 +285,17 @@ void MksActuator::commandFrames(double position, double velocity, std::vector<Ca
     // 1 rpm에 해당하는 관절 위치 오차 (kp 기준): 이보다 작으면 0xF6으로는 미세 제어 불가
     const double settle = std::max(
       config_.velocity_deadband, conv::kPi / 30.0 / config_.ratio / config_.velocity_kp);
-    const bool want_hold = v_ff == 0.0 && std::fabs(err) < (pos_hold_ ? 2.0 * settle : settle);
+    const bool cmd_still = std::fabs(v_ff) < 1e-4;  // [rad/s] 궤적이 멈춤 (스플라인 잔여값 허용)
+    bool want_hold;
+    if (pos_hold_ && hold_cmd_) {
+      // 유지 중: 명령 목표가 그대로면 계속 유지. 위치 오차는 MKS 자체 위치 루프(0xF5)가 처리하므로
+      // 오차로는 빠져나오지 않음 (오버슈트·진동 때 0xF6 ↔ 0xF5를 오가며 헌팅하던 문제 방지)
+      want_hold = cmd_still && std::fabs(target - *hold_cmd_) < settle;
+    } else {
+      want_hold = cmd_still && std::fabs(err) < settle;
+    }
     if (want_hold) {
-      positionHoldFrame(target, false, out);
+      positionHoldFrame(pos_hold_ && hold_cmd_ ? *hold_cmd_ : target, false, out);
       return;
     }
     pos_hold_ = false;
