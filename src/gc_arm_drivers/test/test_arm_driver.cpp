@@ -743,3 +743,130 @@ TEST(MksVelocity, HoldStaysLatchedWhenDisturbed)
   std::this_thread::sleep_for(20ms);
   EXPECT_FALSE(d.simulatedBus()->mksPositionMode(2));
 }
+
+// ---- 안전 기능: AK 시작 창, MKS 구속 보호, 위치 유지 실패 ----
+
+namespace
+{
+/// J2 비슷한 구성: ratio 2 (후보 간격 180°), 기준 90°, 가동범위 -10~190°
+std::vector<JointConfig> akWindowed()
+{
+  return {parseJointConfig("joint2", {
+    {"type", "ak_servo"}, {"can_id", "101"}, {"ratio", "2"}, {"ak_internal_ratio", "36"},
+    {"max_velocity", "3.0"}, {"startup_reference", std::to_string(M_PI / 2)},
+    {"min_position", std::to_string(-10.0 * M_PI / 180)}, {"max_position", std::to_string(190.0 * M_PI / 180)}})};
+}
+}  // namespace
+
+TEST(StartupWindow, WindowCoversEveryWrongPoseInsideLimits)
+{
+  // half 90°, 가동범위 최대 |d| = 100° + 5° → 2·90 - 105 = 75°, 0.75·90 = 67.5° → 67.5°
+  AkServoActuator a(akWindowed()[0]);
+  EXPECT_NEAR(a.startupWindow() * 180 / M_PI, 67.5, 0.01);
+  // J2 실기: 44/19, -10~190 → 2·77.7 - 105 ≈ 50.5°
+  auto j2 = akWindowed()[0];
+  j2.ratio = 44.0 / 19.0;
+  EXPECT_NEAR(AkServoActuator(j2).startupWindow() * 180 / M_PI, 2 * 180 * 19.0 / 44.0 - 105.0, 0.01);
+  // 가동범위가 너무 넓어 보장 불가 → 0 (검사 생략)
+  auto wide = akWindowed()[0];
+  wide.ratio = 4.0;
+  EXPECT_EQ(AkServoActuator(wide).startupWindow(), 0.0);
+}
+
+TEST(StartupWindow, RefusesStartFarFromReference)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), akWindowed(), &err)) << err;
+  d.simulatedBus()->setAkWrapFeedback(true);
+  d.simulatedBus()->setAkPosition(101, 320.0);  // 관절 160° = 기준 +70° (허용 ±67.5°)
+  std::this_thread::sleep_for(30ms);
+  EXPECT_FALSE(d.activate(&err));
+  EXPECT_NE(err.find("joint2"), std::string::npos) << err;
+  EXPECT_NE(err.find("허용"), std::string::npos) << err;
+}
+
+TEST(StartupWindow, AcceptsStartNearReference)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), akWindowed(), &err)) << err;
+  d.simulatedBus()->setAkWrapFeedback(true);
+  d.simulatedBus()->setAkPosition(101, 300.0);  // 관절 150° = 기준 +60°
+  std::this_thread::sleep_for(30ms);
+  ASSERT_TRUE(d.activate(&err)) << err;
+  std::vector<ActuatorState> st;
+  ASSERT_TRUE(d.read(st, &err)) << err;
+  EXPECT_NEAR(st[0].position, 150.0 * M_PI / 180, 2e-3);
+}
+
+TEST(StartupWindow, WrongTurnBeyondWindowIsCaught)
+{
+  // 실제 관절 190° (기준 +100°, 창 밖) → 모터는 380° = 20°로 보고 → 후보 선택은 10°(기준 -80°)
+  // 잘못된 회전수지만 -80°는 허용 ±67.5° 밖으로 보이므로 거부되어야 함
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), akWindowed(), &err)) << err;
+  d.simulatedBus()->setAkWrapFeedback(true);
+  d.simulatedBus()->setAkPosition(101, 20.0);
+  std::this_thread::sleep_for(30ms);
+  EXPECT_FALSE(d.activate(&err)) << err;
+}
+
+TEST(MksSafety, StallProtectionIsReported)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(1, 1)}, &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 0.2, 800ms);
+  std::vector<ActuatorState> st;
+  ASSERT_TRUE(d.read(st, &err)) << err;
+  d.simulatedBus()->setMksStalled(2, true);
+  std::vector<double> pos = {0.2}, vel = {std::nan("")};
+  bool failed = false;
+  for (int i = 0; i < 60 && !failed; ++i) {  // 조회 주기 약 0.2 s
+    d.write(pos, vel, &err);
+    std::this_thread::sleep_for(10ms);
+    failed = !d.read(st, &err);
+  }
+  ASSERT_TRUE(failed);
+  EXPECT_NE(err.find("구속"), std::string::npos) << err;
+  EXPECT_NE(err.find("release-stall"), std::string::npos) << err;
+}
+
+TEST(MksSafety, NormalOperationHasNoStallOrHoldError)
+{
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(1, 1, 1.0)}, &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 0.3, 1000ms);
+  loop(d, -0.2, 1500ms);
+  loop(d, -0.2, 1000ms);
+  std::vector<ActuatorState> st;
+  EXPECT_TRUE(d.read(st, &err)) << err;
+}
+
+TEST(MksSafety, RepeatedHoldRestartsAreReported)
+{
+  // 0xF5를 거부하는 모터(위치를 못 잡음) + 외란 → 정지·재유지 반복 → 위치 유지 실패
+  ArmDriver d;
+  std::string err;
+  ASSERT_TRUE(d.configure(simOptions(), {mksVelocity(1, 1, 1.0)}, &err)) << err;
+  ASSERT_TRUE(d.activate(&err)) << err;
+  loop(d, 0.2, 1500ms);
+  ASSERT_TRUE(d.simulatedBus()->mksPositionMode(2));
+  d.simulatedBus()->setMksIgnorePosition(2, true);
+  d.simulatedBus()->nudgeMks(2, 300.0);  // 모터축 약 6.6°
+  std::vector<double> pos = {0.2}, vel = {0.0};
+  std::vector<ActuatorState> st;
+  bool failed = false;
+  for (int i = 0; i < 400 && !failed; ++i) {
+    d.write(pos, vel, &err);
+    std::this_thread::sleep_for(10ms);
+    failed = !d.read(st, &err);
+  }
+  ASSERT_TRUE(failed);
+  EXPECT_NE(err.find("유지 실패"), std::string::npos) << err;
+}

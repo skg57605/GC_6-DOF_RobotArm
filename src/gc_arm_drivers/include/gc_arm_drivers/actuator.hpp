@@ -63,6 +63,8 @@ public:
   virtual void activateFrames(std::vector<CanFrame> & /*out*/) {}
   /// 첫 피드백 수신 후, 활성화 직전에 호출 (예: AK 회전수 결정). 설명 문자열 반환(로그용)
   virtual std::string resolveStartup() {return {};}
+  /// resolveStartup() 뒤 호출: 비어 있지 않으면 기동 거부 사유 (회전수 판별을 믿을 수 없는 시작 자세)
+  virtual std::string startupError() const {return {};}
   /// 비활성화 시 보낼 프레임
   virtual void deactivateFrames(std::vector<CanFrame> & /*out*/) {}
   /// 비활성/오류 상태에서 주기적으로 보낼 위치 유지 프레임
@@ -124,6 +126,15 @@ public:
   /// 피드백 360° 되돌림 감지(Single-turn 모드) 에러 코드. 한 번 발생하면 재구성 전까지 유지
   static constexpr uint8_t kSingleTurnError = 0xE2;
 
+  std::string startupError() const override;
+  /// 시작 자세 허용 범위 [rad] (startup_reference 기준 ±). 회전수 후보 간격(360°/ratio)의 절반보다 좁게,
+  /// 그리고 가동범위 안 어떤 잘못된 자세도 이 범위 밖으로 보이도록 정함. 0 = 판별 불가(검사 생략)
+  double startupWindow() const;
+  /// 허용 범위를 후보 간격 절반의 이 비율 이하로 (경계 근처 = 잡음에도 회전수가 바뀔 수 있음)
+  static constexpr double kStartupWindowFraction = 0.75;
+  /// 가동범위에 더하는 여유 [rad] (한계를 약간 넘은 자세도 판별)
+  static constexpr double kStartupLimitMargin = 0.0873;
+
   /// 시험/로그용: 모터 기준 연속 각도 [deg], 선택된 회전 보정 [deg]
   double motorAngleDeg() const;
   double turnOffsetDeg() const;
@@ -173,6 +184,15 @@ public:
   static constexpr uint16_t kSettleRpm{10};
   /// 엔코더 비정상 점프(드라이버 리셋 의심) 에러 코드. 한 번 발생하면 재구성 전까지 유지
   static constexpr uint8_t kEncoderJumpError = 0xE1;
+  /// MKS 구속(stall) 보호 발생: 드라이버가 출력을 끊고 명령을 무시 (0x3E 조회). release-stall 필요
+  static constexpr uint8_t kStallError = 0xE3;
+  /// 위치 유지 실패: 유지 중 오차가 커져 정지→재유지를 짧은 시간에 반복 (외력·걸림·탈조)
+  static constexpr uint8_t kHoldFailError = 0xE4;
+  /// 구속 보호 조회 주기 (pollFrames 호출 N번마다 1번, 100 Hz 기준 약 5 Hz)
+  static constexpr int kProtectionPollEvery = 20;
+  /// kHoldFailWindow 안에 재유지가 이 횟수에 이르면 kHoldFailError
+  static constexpr int kMaxHoldRestarts = 5;
+  static constexpr std::chrono::seconds kHoldFailWindow{5};
 
 private:
   std::optional<SteadyClock::time_point> last_stamp_;
@@ -189,6 +209,9 @@ private:
   void holdStep(double target, bool restart, std::vector<CanFrame> & out);
   static constexpr std::chrono::milliseconds kStopSettle{50};
   bool hold_armed_{false};        // 0xF5 송신 완료
+  int hold_restarts_{0};          // kHoldFailWindow 안의 안전망 재유지 횟수
+  SteadyClock::time_point hold_restart_window_{};
+  int poll_count_{0};
   SteadyClock::time_point stop_time_{};
   bool pos_hold_{false};          // 0xF5로 정지·유지 중
   std::optional<int32_t> hold_axis_;

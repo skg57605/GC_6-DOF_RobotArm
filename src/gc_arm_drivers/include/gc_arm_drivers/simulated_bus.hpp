@@ -45,6 +45,8 @@ public:
   /// 외란/오버슈트 흉내: 실제 위치만 delta_counts 이동 (목표는 그대로)
   void nudgeMks(uint16_t id, double delta_counts);
   bool mksPositionMode(uint16_t id) const;  ///< 마지막 명령이 0xF5/0xF4(위치)인지
+  void setMksStalled(uint16_t id, bool stalled);  ///< 구속 보호 발생 (정지, 0x3E = 1, 0x3D로 해제)
+  void setMksIgnorePosition(uint16_t id, bool ignore);  ///< 0xF5 거부 + 현재 위치 유지 해제 (위치 유지 실패 재현)
   /// MKS 드라이버 리셋(전원 순단) 재현: 엔코더 0, enable 해제
   void resetMks(uint16_t id);
   /// AK가 명령 timeout으로 토크를 해제했는지 (실기: 명령 1 s 끊기면 해제)
@@ -74,6 +76,7 @@ private:
   {
     double counts{0}, target{0}, vmax_cps{0}, vel_cps{0};
     bool enabled{false}, position_mode{false}, encoder_inverted{false}, speed_inverted{false};
+    bool stalled{false}, ignore_position{false};
   };
 
   void step(Clock::time_point now);

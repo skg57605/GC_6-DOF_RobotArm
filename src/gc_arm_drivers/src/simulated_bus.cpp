@@ -130,6 +130,23 @@ bool SimulatedBus::mksPositionMode(uint16_t id) const
   return it != mks_.end() && it->second.position_mode;
 }
 
+void SimulatedBus::setMksStalled(uint16_t id, bool stalled)
+{
+  std::lock_guard<std::mutex> lk(mutex_);
+  mks_[id].stalled = stalled;
+}
+
+void SimulatedBus::setMksIgnorePosition(uint16_t id, bool ignore)
+{
+  std::lock_guard<std::mutex> lk(mutex_);
+  auto & m = mks_[id];
+  m.ignore_position = ignore;
+  if (ignore) {  // 위치 루프를 잃은 상태: 현재 유지도 풀림
+    m.position_mode = false;
+    m.vel_cps = 0.0;
+  }
+}
+
 bool SimulatedBus::mksEnabled(uint16_t id) const
 {
   std::lock_guard<std::mutex> lk(mutex_);
@@ -182,7 +199,7 @@ void SimulatedBus::step(Clock::time_point now)
   }
 
   for (auto & [id, m] : mks_) {
-    if (!m.enabled) {
+    if (!m.enabled || m.stalled) {
       m.vel_cps = 0;
       continue;
     }
@@ -267,7 +284,7 @@ void SimulatedBus::handle(const CanFrame & f)
       pushMksReply(id, {cmd, 1});
       break;
     case mks::Cmd::PosAbsAxis: {
-        if (!m.position_mode && m.vel_cps != 0.0) {
+        if ((!m.position_mode && m.vel_cps != 0.0) || m.ignore_position) {
           // 실기 동작 재현: 0xF6 회전 중에는 위치 명령을 무시 (상태 0 = 실패)
           pushMksReply(id, {cmd, 0});
           break;
@@ -287,6 +304,13 @@ void SimulatedBus::handle(const CanFrame & f)
         pushMksReply(id, {cmd, 1});
         break;
       }
+    case mks::Cmd::ReadProtection:
+      pushMksReply(id, {cmd, static_cast<uint8_t>(m.stalled ? 1 : 0)});
+      break;
+    case mks::Cmd::ReleaseStall:
+      m.stalled = false;
+      pushMksReply(id, {cmd, 1});
+      break;
     case mks::Cmd::SetZero:
       m.counts = m.target = 0;
       pushMksReply(id, {cmd, 1});

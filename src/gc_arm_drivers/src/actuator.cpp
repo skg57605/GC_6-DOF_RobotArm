@@ -176,10 +176,50 @@ std::string AkServoActuator::resolveStartup()
   const double k = std::round((ref_act_deg - unwrapped_deg_) / 360.0);
   turn_offset_deg_ = 360.0 * k;
   state_.position = conv::actuatorToJoint(config_, conv::deg2rad(unwrapped_deg_ + turn_offset_deg_));
-  char buf[200];
-  std::snprintf(buf, sizeof(buf), "%s: 모터 %.1f deg, 회전 보정 %+.0f deg → 관절 %.2f deg (기준 %.1f deg)",
-    config_.name.c_str(), unwrapped_deg_, turn_offset_deg_, conv::rad2deg(state_.position),
-    conv::rad2deg(*config_.startup_reference));
+  const double window = startupWindow();
+  char buf[320];
+  if (window > 0.0) {
+    std::snprintf(buf, sizeof(buf), "%s: 모터 %.1f deg, 회전 보정 %+.0f deg → 관절 %.2f deg (기준 %.1f deg, 허용 ±%.1f deg)",
+      config_.name.c_str(), unwrapped_deg_, turn_offset_deg_, conv::rad2deg(state_.position),
+      conv::rad2deg(*config_.startup_reference), conv::rad2deg(window));
+  } else {
+    std::snprintf(buf, sizeof(buf), "%s: 모터 %.1f deg, 회전 보정 %+.0f deg → 관절 %.2f deg (기준 %.1f deg) "
+      "[경고: 가동범위가 회전수 후보 간격보다 넓어 잘못된 시작 자세를 감지할 수 없음 → RViz와 실제 자세 대조]",
+      config_.name.c_str(), unwrapped_deg_, turn_offset_deg_, conv::rad2deg(state_.position),
+      conv::rad2deg(*config_.startup_reference));
+  }
+  return buf;
+}
+
+double AkServoActuator::startupWindow() const
+{
+  // 관절 기준 회전수 후보 간격 = 360°/ratio → 후보 사이 중간점까지 = π/ratio
+  const double half = conv::kPi / std::fabs(config_.ratio);
+  double window = kStartupWindowFraction * half;
+  if (config_.startup_reference && std::isfinite(config_.min_position) && std::isfinite(config_.max_position)) {
+    // 실제 자세 d(기준 대비)가 |d| > half 이면 2·half - |d| 로 보임 → 가동범위 최대 |d|로도 창 밖에 보이게
+    const double ref = *config_.startup_reference;
+    const double max_dist =
+      std::max(std::fabs(config_.min_position - ref), std::fabs(config_.max_position - ref)) + kStartupLimitMargin;
+    if (max_dist > half) {window = std::min(window, 2.0 * half - max_dist);}
+  }
+  return std::max(window, 0.0);
+}
+
+std::string AkServoActuator::startupError() const
+{
+  if (!config_.startup_reference) {return {};}
+  const double window = startupWindow();
+  if (window <= 0.0) {return {};}  // 판별 불가 구성: resolveStartup 로그에 경고
+  std::lock_guard<std::mutex> lk(mutex_);
+  const double dist = state_.position - *config_.startup_reference;
+  if (std::fabs(dist) <= window) {return {};}
+  char buf[320];
+  std::snprintf(buf, sizeof(buf),
+    "%s: 시작 각도 %.1f deg가 기준 %.1f deg에서 %+.1f deg 벗어남 (허용 ±%.1f deg) → 실제 회전수를 확신할 수 없음. "
+    "팔을 시작 자세 근처로 옮긴 뒤 재기동 (토크 해제 상태에서 손으로)",
+    config_.name.c_str(), conv::rad2deg(state_.position), conv::rad2deg(*config_.startup_reference),
+    conv::rad2deg(dist), conv::rad2deg(window));
   return buf;
 }
 
@@ -245,8 +285,16 @@ void MksActuator::holdStep(double target, bool restart, std::vector<CanFrame> & 
   const double settle = std::max(
     config_.velocity_deadband, conv::kPi / 30.0 / config_.ratio / config_.velocity_kp);
   if (hold_armed_ && state_.valid && std::fabs(*hold_cmd_ - state_.position) > 4.0 * settle &&
-    now - hold_axis_time_ > kStopSettle * 4)
+    now - hold_axis_time_ > kStopSettle * 4 && state_.error != kHoldFailError)
   {
+    // 짧은 시간에 재유지가 반복되면 = 모터가 위치를 잡지 못함 → 오류로 알림 (이후에는 0xF5 유지만 계속)
+    if (hold_restarts_ == 0 || now - hold_restart_window_ > kHoldFailWindow) {
+      hold_restarts_ = 0;
+      hold_restart_window_ = now;
+    }
+    if (++hold_restarts_ >= kMaxHoldRestarts && state_.error == 0) {
+      state_.error = kHoldFailError;
+    }
     holdStep(*hold_cmd_, true, out);
     return;
   }
@@ -293,6 +341,11 @@ void MksActuator::holdFrames(std::vector<CanFrame> & out)
 void MksActuator::pollFrames(std::vector<CanFrame> & out)
 {
   out.push_back(mks::makeReadEncoderAddition(config_.can_id));
+  std::lock_guard<std::mutex> lk(mutex_);
+  if (++poll_count_ >= kProtectionPollEvery) {
+    poll_count_ = 0;
+    out.push_back(mks::makeReadProtection(config_.can_id));
+  }
 }
 
 void MksActuator::commandFrames(double position, double velocity, std::vector<CanFrame> & out)
@@ -345,6 +398,13 @@ bool MksActuator::handleFrame(const CanFrame & frame, SteadyClock::time_point no
 {
   if (frame.error || frame.extended || frame.id != config_.can_id) {
     return false;
+  }
+  if (auto prot = mks::parseStatus(frame, mks::Cmd::ReadProtection)) {
+    if (*prot == 1) {
+      std::lock_guard<std::mutex> lk(mutex_);
+      if (state_.error == 0) {state_.error = kStallError;}
+    }
+    return true;
   }
   auto enc = mks::parseEncoderAddition(frame);
   if (!enc) {

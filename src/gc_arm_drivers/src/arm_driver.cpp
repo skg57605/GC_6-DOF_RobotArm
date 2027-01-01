@@ -150,6 +150,15 @@ bool ArmDriver::activate(std::string * error)
       for (auto & a : actuators_) {
         if (auto msg = a->resolveStartup(); !msg.empty()) {startup_log_.push_back(msg);}
       }
+      // AK 회전수 판별을 믿을 수 없는 시작 자세 → 기동 거부 (엉뚱한 좌표로 조용히 시작하는 것 방지)
+      std::string window_errors;
+      for (auto & a : actuators_) {
+        if (auto e = a->startupError(); !e.empty()) {window_errors += e + "; ";}
+      }
+      if (!window_errors.empty()) {
+        setError(error, "시작 자세 확인 실패: " + window_errors);
+        return false;
+      }
       // 가동범위 밖에서 시작하면 첫 명령이 범위 끝으로 클램프되어 큰 이동이 발생 → 기동 거부
       std::ostringstream bad;
       for (auto & a : actuators_) {
@@ -276,6 +285,14 @@ bool ArmDriver::read(std::vector<ActuatorState> & states, std::string * error)
       ok = false;
     } else if (states[i].error == MksActuator::kEncoderJumpError && c.type == ActuatorType::Mks) {
       os << c.name << ": MKS 엔코더 급변 (드라이버 리셋/전원 순단 의심 → 위치 기준 상실, 시작 자세에서 재기동 필요) ";
+      ok = false;
+    } else if (states[i].error == MksActuator::kStallError && c.type == ActuatorType::Mks) {
+      os << c.name << ": MKS 구속 보호 발생 (출력 차단, 명령 무시) → 걸림·과부하 원인 제거 후 'gc_motor_cli mks "
+         << c.can_id << " release-stall' 하고 재기동 ";
+      ok = false;
+    } else if (states[i].error == MksActuator::kHoldFailError && c.type == ActuatorType::Mks) {
+      os << c.name << ": MKS 위치 유지 실패 (유지 중 오차 증가 → 정지·재유지 반복: 외력·기구 걸림·탈조 의심, "
+         << "전류 설정·기구 확인 후 재기동) ";
       ok = false;
     } else if (states[i].error != 0) {
       os << c.name << ": 드라이버 에러 코드 " << static_cast<int>(states[i].error) << ' ';
