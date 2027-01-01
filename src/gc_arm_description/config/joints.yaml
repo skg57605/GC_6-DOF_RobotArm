@@ -52,8 +52,8 @@ joints:
     ratio: 1.0
     direction: 1
     offset_deg: 0.0
-    lower_deg: -170.0
-    upper_deg: 170.0
+    lower_deg: -160.0      # 배선 한계 (사용자 확인)
+    upper_deg: 160.0
     max_velocity_deg_s: 60.0
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
     effort_nm: 2.0
@@ -114,7 +114,7 @@ joints:
     ratio: 20.0
     direction: 1
     offset_deg: 0.0
-    lower_deg: -180.0
+    lower_deg: -180.0      # 배선 한계 (사용자 확인)
     upper_deg: 180.0
     max_velocity_deg_s: 90.0   # 모터 300 rpm
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
@@ -155,8 +155,8 @@ joints:
     ratio: 1.0
     direction: 1
     offset_deg: 0.0
-    lower_deg: -180.0
-    upper_deg: 180.0
+    lower_deg: -360.0      # 배선 없음 → 두 바퀴 (사용자 확인). MKS 엔코더 다회전 누적
+    upper_deg: 360.0
     max_velocity_deg_s: 120.0
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
     effort_nm: 0.4
