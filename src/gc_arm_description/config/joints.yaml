@@ -18,9 +18,10 @@
 #   ERPM 환산 실측 일치(3000 ERPM → 출력 약 128°/s, 극쌍수 14). 전원 재투입 시 다회전 정보 소실
 #   (출력축 한 바퀴 내 위치만 유지) → AK 관절은 startup_reference_deg 필수:
 #   전원을 켤 때 관절이 놓여 있는 자세. 실제 자세가 기준에서 ±180°/ratio 이내여야 함
-#   (J2 ±45°, J3 ±90°, J5 ±70°). 범위 밖이면 관절 위치를 360°/ratio 단위로 잘못 인식함.
+#   (J2 ±77.7°, J3 ±180°, J5 ±70°). 범위 밖이면 관절 위치를 360°/ratio 단위로 잘못 인식함.
 #   운용 규칙: 종료 전 시작/종료 자세로 이동 → 전원 차단, 전원 투입도 그 자세에서.
-#   현재 값은 ready 기준 임시값 — ready와 비슷한 안정 자세(park)로 확정 예정 (허용 범위 안이면 그대로 동작)
+#   현재 시작 자세 = upright(모든 링크 수직: J2 90°, 나머지 0°). AK 원점도 이 자세에서 설정함.
+#   ⚠️ 후보 간격이 360°/ratio라 기준이 틀리면 오류 없이 틀린 좌표로 기동될 수 있음 → 기동 후 RViz와 실제 자세 대조
 
 # MKS 확인 결과: 위치 명령(0xF4/0xF5)과 엔코더(0x31) 부호가 반대일 수 있음(J4 실측) → mks_encoder_sign 필수.
 #   부호가 틀리면 활성화 직후 모터가 거울 위치로 이동함. 각 MKS마다 gc_motor_cli mks <id> signcheck로 확인.
@@ -62,44 +63,44 @@ joints:
     velocity_kp: 8.0
     velocity_accel_deg_s2: 300.0
     mks_encoder_sign: 1           # 실측 signcheck: +10° → +9.4~9.95° (부호 같음)
-    # mks_speed_sign: -1          # TODO signcheck로 확인 후 주석 해제 (과거 실측: +rpm → 엔코더 감소 = -1 예상)
+    mks_speed_sign: -1            # 실기 운용 확인(조그 정상). signcheck로 재확인 권장
 
-  joint2:                      # 어깨 — AK45-36 + 외부 4:1
+  joint2:                      # 어깨 — AK45-36 + 외부 44/19 (≈2.316:1)
     enabled: false
     type: ak_servo
     can_id: 101
-    ratio: 4.0
-    direction: 1               # 확인: 모터 + = 팔 수평에서 상완 상승 = URDF +q2
-    offset_deg: 0.0            # TODO 조립 후 상완 수평(q2=0)일 때 모터 Angle A → offset_deg = -direction × A / ratio
+    ratio: 2.3157894736842106  # 44/19
+    direction: 1               # TODO 44/19 구동 방식으로 재확인 (기어 1단이면 반대일 수 있음): 모터 + = 상완 상승 = URDF +q2
+    offset_deg: 90.0           # 실측: upright(상완 수직, q2=90°)에서 AK 원점 설정(모터 0°)
     lower_deg: -120.0
     upper_deg: 120.0
     max_velocity_deg_s: 60.0
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
-    effort_nm: 40.0
+    effort_nm: 23.0            # AK45-36 약 10 Nm × 44/19
     ak_pole_pairs: 14          # 확인 (AK Config UI)
     ak_internal_ratio: 36      # 확인 (Gear Param Ratio 36), Single 그대로(Multi 전환 금지: 92 명령 시 고속 회전), ID 101 / 1Mbps / Fdb 200 Hz
-    startup_reference_deg: 90.0    # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
+    startup_reference_deg: 90.0    # 시작 자세 = upright (허용 ±77.7° = 180°/ratio)
     control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
     velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
     velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
     ak_accel: 30000            # ERPM/s
     ak_torque_constant: 0.0    # 출력축 Nm/A, 0 = 미설정
 
-  joint3:                      # 팔꿈치 — AK45-36 + 외부 2:1
+  joint3:                      # 팔꿈치 — AK45-36 직결
     enabled: false
     type: ak_servo
     can_id: 102
-    ratio: 2.0
-    direction: 1               # 확인: 모터 + = 상완 수직·전완 수평에서 전완 상승 = URDF +q3
-    offset_deg: 0.0            # TODO 조립 후 전완-상완 일직선일 때 모터 Angle A → offset_deg = -direction × A / ratio
+    ratio: 1.0
+    direction: 1               # TODO 직결 구조로 재확인: 모터 + = 전완 상승 = URDF +q3
+    offset_deg: 0.0            # 실측: upright(전완-상완 일직선, q3=0)에서 AK 원점 설정(모터 0°)
     lower_deg: -135.0
     upper_deg: 135.0
     max_velocity_deg_s: 60.0
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
-    effort_nm: 20.0
+    effort_nm: 10.0            # AK45-36 약 10 Nm (직결)
     ak_pole_pairs: 14          # 확인 (AK Config UI)
     ak_internal_ratio: 36      # 확인 (Gear Param Ratio 36), Single 그대로(Multi 전환 금지), ID 102 / 1Mbps / Fdb 200 Hz
-    startup_reference_deg: -90.0   # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
+    startup_reference_deg: 0.0     # 시작 자세 = upright (허용 ±180°, 가동범위가 한 바퀴 안이라 모호성 없음)
     control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
     velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
     velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
@@ -132,7 +133,7 @@ joints:
     can_id: 103
     ratio: 2.5714285714285716  # 18/7
     direction: 1               # 확인: 모터 각도 + = 전완 수평 시 link5 상승 = URDF +q5 (조립 후 RViz 대조)
-    offset_deg: 10.461           # 실측: L5-L4 일직선일 때 모터 -26.9° → -(-26.9)/(18/7)
+    offset_deg: 0.0            # 실측: upright(L5-L4 일직선)에서 AK 원점 설정(모터 0°)
     lower_deg: -120.0
     upper_deg: 120.0
     max_velocity_deg_s: 90.0
@@ -140,7 +141,7 @@ joints:
     effort_nm: 5.0
     ak_pole_pairs: 14          # 확인 (AK Config UI)
     ak_internal_ratio: 10      # 확인 (Gear Param Ratio 10)
-    startup_reference_deg: -90.0   # 임시: ready 기준. 최종 시작/종료(park) 자세 확정 시 갱신
+    startup_reference_deg: 0.0     # 시작 자세 = upright (허용 ±70°)
     control: velocity       # 속도 루프 + PC 위치 루프 (Multi-turn 설정 불필요). position = 모터 위치 루프(Multi 필요)
     velocity_kp: 8.0        # [1/s] 위치 오차 → 속도
     velocity_accel_deg_s2: 300.0  # 관절 속도 명령 변화율 상한
