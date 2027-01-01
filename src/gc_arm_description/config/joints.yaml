@@ -39,10 +39,10 @@ hardware:
 
 geometry:                      # Standard DH [m]
   r: 0.0                       # a1 — CAD 확인: J2 축이 J1 축과 교차
-  h: 0.082                     # d1 — CAD: 베이스 바닥면 ~ J2 축 82.0 mm
-  a2: 0.245
-  d4: 0.245
-  d6: 0.059
+  h: 0.241                     # d1 — CAD(2027-01): 베이스 바닥면(z=-260) ~ J2 축(z=-19) 241.0 mm
+  a2: 0.220                    # CAD: J2 축 ~ J3 축 220.0 mm
+  d4: 0.220                    # CAD: J3 축 ~ J5 축 220.0 mm
+  d6: 0.060                    # CAD: J5 축 ~ 플랜지(엔드이펙터) 면 60.0 mm  → 영점 리치 500 mm
 
 joints:
   joint1:                      # 베이스 회전 — SERVO57D 직결

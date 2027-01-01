@@ -9,9 +9,10 @@
 
 cad:
   scale: 0.001                 # mm → m
-  j1_axis_xy_mm: [7.5, 0.0]    # CAD 좌표에서 J1 회전축 (x, y)
-  base_bottom_z_mm: -88.6      # 베이스 바닥면 z  → base_link 원점 높이
-  j2_axis_z_mm: -6.6           # J2 축 높이 (h = j2 - base_bottom = 82.0 mm)
+  # 2027-01 CAD(리치 500 mm): 링크 끝단 원호 맞춤으로 관절축 검출 (J2/J3/J5 축 ∥ CAD x, y = -22.5)
+  j1_axis_xy_mm: [137.5, -22.5]  # CAD 좌표에서 J1 회전축 (x, y)
+  base_bottom_z_mm: -260.0     # 베이스 바닥면 z  → base_link 원점 높이
+  j2_axis_z_mm: -19.0          # J2 축 높이 (h = j2 - base_bottom = 241.0 mm). J3 z=201, J5 z=421
   # CAD → base_link 회전(z축). CAD에서 J2/J3/J5 축은 x 방향, URDF에서는 y 방향이므로 ±90.
   # -90: CAD +y 방향이 로봇 정면(+x). 정면이 반대라면 90으로 바꾸고 스크립트 재실행.
   yaw_deg: -90.0
@@ -23,35 +24,35 @@ links:
   base_link:
     visual: Base.stl
     collision: Base.stl
-    xyz: [0.000000, 0.007500, 0.088600]
+    xyz: [0.022500, 0.137500, 0.260000]
     rpy: [0.000000, 0.000000, -1.570796]
   link1:
     visual: Link1.stl
     collision: Link1.stl
-    xyz: [0.000000, 0.007500, 0.088600]
+    xyz: [0.022500, 0.137500, 0.260000]
     rpy: [0.000000, 0.000000, -1.570796]
   link2:
     visual: Link2.stl
     collision: Link2.stl
-    xyz: [0.006600, 0.000000, -0.007500]
+    xyz: [0.019000, -0.022500, -0.137500]
     rpy: [0.000000, -1.570796, -3.141593]
   link3:
     visual: Link3.stl
     collision: Link3.stl
-    xyz: [-0.238400, 0.000000, -0.007500]
+    xyz: [-0.201000, -0.022500, -0.137500]
     rpy: [0.000000, -1.570796, -3.141593]
   link4:
     visual: Link4.stl
     collision: Link4.stl
-    xyz: [0.000000, -0.007500, -0.238400]
+    xyz: [-0.022500, -0.137500, -0.201000]
     rpy: [0.000000, 0.000000, 1.570796]
   link5:
     visual: Link5.stl
     collision: Link5.stl
-    xyz: [0.000000, 0.483400, -0.007500]
+    xyz: [-0.022500, 0.421000, -0.137500]
     rpy: [0.000000, -1.570796, 1.570796]
   link6:
     visual: Flange.stl
     collision: Flange.stl
-    xyz: [0.000000, -0.007500, -0.483400]
+    xyz: [-0.022500, -0.137500, -0.421000]
     rpy: [0.000000, 0.000000, 1.570796]

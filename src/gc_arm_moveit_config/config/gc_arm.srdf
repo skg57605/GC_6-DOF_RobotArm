@@ -2,7 +2,7 @@
 <!--
   GC 6축 로봇팔 SRDF
 
-  자세 (URDF 순기구학으로 확인, r=0 / h=82 mm는 CAD 기준):
+  자세 (URDF 순기구학으로 확인, 2027-01 CAD: r=0 / h=241 / a2=d4=220 / d6=60 mm, 영점 리치 500 mm):
     zero    : 전 관절 0 — 팔이 +x 방향 수평으로 완전히 펴짐 (중력 부하 최대)
     upright : 팔 수직 — 중력 부하 최소, 대기 자세로 적합
     ready   : 상완 수직 + 전완 수평 + 툴 아래 방향 (L자)
@@ -44,21 +44,20 @@
   <disable_collisions link1="base_link" link2="link1" reason="Adjacent"/>
   <disable_collisions link1="base_link" link2="table" reason="Adjacent"/>
   <disable_collisions link1="link1" link2="link2" reason="Adjacent"/>
-  <disable_collisions link1="link2" link2="link3" reason="Adjacent"/>
-  <disable_collisions link1="link3" link2="link4" reason="Adjacent"/>
-  <disable_collisions link1="link4" link2="link5" reason="Adjacent"/>
-  <disable_collisions link1="link5" link2="link6" reason="Adjacent"/>
-  <disable_collisions link1="base_link" link2="link3" reason="Never"/>
-  <disable_collisions link1="base_link" link2="link6" reason="Never"/>
   <disable_collisions link1="link1" link2="link3" reason="Never"/>
   <disable_collisions link1="link1" link2="link4" reason="Never"/>
   <disable_collisions link1="link1" link2="link5" reason="Never"/>
   <disable_collisions link1="link1" link2="link6" reason="Never"/>
   <disable_collisions link1="link1" link2="table" reason="Never"/>
+  <disable_collisions link1="link2" link2="link3" reason="Adjacent"/>
+  <disable_collisions link1="link2" link2="link4" reason="Never"/>
   <disable_collisions link1="link2" link2="link5" reason="Never"/>
   <disable_collisions link1="link2" link2="link6" reason="Never"/>
+  <disable_collisions link1="link3" link2="link4" reason="Adjacent"/>
   <disable_collisions link1="link3" link2="link5" reason="Never"/>
   <disable_collisions link1="link3" link2="link6" reason="Never"/>
+  <disable_collisions link1="link4" link2="link5" reason="Adjacent"/>
+  <disable_collisions link1="link5" link2="link6" reason="Adjacent"/>
 
   <!-- 검사 유지 (실제 충돌 가능, 20,000 샘플 기준 충돌 비율):
        base_link-link2 43%, base_link-link4 0.01%, base_link-link5 ~0.01%, link2-link4 2.3%, link4-link6 2.7%,
