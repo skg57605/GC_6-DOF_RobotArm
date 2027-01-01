@@ -94,6 +94,45 @@ class HealthModel:
         return max(levels) if levels else STALE
 
 
+# RViz 표시용 색 (r, g, b, a)
+LEVEL_RGBA = {OK: (0.3, 0.95, 0.4, 1.0), WARN: (1.0, 0.8, 0.1, 1.0),
+              CRIT: (1.0, 0.25, 0.2, 1.0), STALE: (0.8, 0.4, 0.9, 1.0)}
+
+
+def joint_label(row: dict) -> str:
+    """RViz 관절 옆 라벨: 'J2 90.0° | 35°C 1.20A'  (없는 값은 생략)"""
+    name = row['name']
+    short = 'J' + name[len('joint'):] if name.startswith('joint') else name
+    parts = [short]
+    if row.get('position_deg') is not None:
+        parts.append(f"{row['position_deg']:.1f}°")
+    extra = []
+    temp, cur = row.get('temperature'), row.get('current')
+    if temp is not None and not math.isnan(temp):
+        extra.append(f'{temp:.0f}°C')
+    if cur is not None and not math.isnan(cur):
+        extra.append(f'{cur:.2f}A')
+    text = ' '.join(parts)
+    if extra:
+        text += ' | ' + ' '.join(extra)
+    if row.get('level') == STALE:
+        text += ' (갱신 없음)'
+    elif row.get('reasons'):
+        text += ' ⚠ ' + ', '.join(row['reasons'])
+    return text
+
+
+def summary_lines(rows: List[dict]) -> List[str]:
+    """요약 패널 줄: 관절 / 각도 / 온도 / 전류 / 상태"""
+    out = ['관절    각도[°]  온도[°C]  전류[A]  상태']
+    for r in rows:
+        def f(v, prec, w):
+            return ('-' if v is None or (isinstance(v, float) and math.isnan(v)) else f'{v:.{prec}f}').rjust(w)
+        out.append(f"{r['name']:<7}{f(r.get('position_deg'), 1, 8)}{f(r.get('temperature'), 0, 9)}"
+                   f"{f(r.get('current'), 2, 9)}  {LEVEL_NAMES[r['level']]}")
+    return out
+
+
 _COLORS = {OK: '\033[32m', WARN: '\033[33m', CRIT: '\033[31m', STALE: '\033[35m'}
 _RESET = '\033[0m'
 

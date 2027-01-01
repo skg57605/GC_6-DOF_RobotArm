@@ -28,6 +28,7 @@ def generate_launch_description():
     mock_all = LaunchConfiguration("mock_all")
     can_interface = LaunchConfiguration("can_interface")
     rviz = LaunchConfiguration("rviz")
+    monitor = LaunchConfiguration("monitor")
 
     declared = [
         DeclareLaunchArgument(
@@ -41,6 +42,8 @@ def generate_launch_description():
             description="auto: YAML 값 사용 | can0 | sim (시뮬레이션 버스)",
         ),
         DeclareLaunchArgument("rviz", default_value="true"),
+        DeclareLaunchArgument("monitor", default_value="true",
+                              description="관절 상태 모니터 (RViz 라벨 /gc_arm/status_markers + /diagnostics)"),
     ]
 
     robot_description = ParameterValue(
@@ -88,6 +91,13 @@ def generate_launch_description():
         condition=IfCondition(rviz),
     )
 
+    monitor_node = Node(
+        package="gc_arm_monitor",
+        executable="gc_arm_monitor",
+        parameters=[{"display": False}],  # 터미널 표는 별도 실행 시에만 (launch 출력과 섞이지 않게)
+        condition=IfCondition(monitor),
+    )
+
     # joint_state_broadcaster가 뜬 뒤 arm_controller 기동
     arm_after_jsb = RegisterEventHandler(
         event_handler=OnProcessExit(target_action=jsb_spawner, on_exit=[arm_spawner])
@@ -99,4 +109,5 @@ def generate_launch_description():
         jsb_spawner,
         arm_after_jsb,
         rviz_node,
+        monitor_node,
     ])

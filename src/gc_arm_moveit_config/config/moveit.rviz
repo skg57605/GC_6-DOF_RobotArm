@@ -30,6 +30,18 @@ Visualization Manager:
       Scene Robot:
         Show Robot Visual: true
         Show Robot Collision: false
+    - Class: rviz_default_plugins/MarkerArray
+      Name: JointStatus
+      Enabled: true
+      Namespaces:
+        joint_labels: true
+        summary: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /gc_arm/status_markers
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48

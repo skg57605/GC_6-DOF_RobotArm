@@ -70,3 +70,20 @@ def test_columns_line_up_with_korean_headers():
     assert col_end(header, '갱신Hz') == col_end(row_ak, '100')
     # MKS(전류·온도 없음)는 '-'로 표시
     assert row_mks.split()[4:6] == ['-', '-']
+
+
+def test_joint_label_and_summary():
+    from gc_arm_monitor.model import joint_label, summary_lines
+    m = HealthModel()
+    m.update(['joint2', 'joint1'],
+             [(['position', 'velocity', 'current', 'temperature'], [1.5708, 0.0, 1.234, 41.0]),
+              (['position', 'velocity', 'current', 'temperature'], [0.0, 0.0, float('nan'), float('nan')])],
+             now=10.0)
+    rows = {r['name']: r for r in m.rows(10.1)}
+    assert joint_label(rows['joint2']) == 'J2 90.0° | 41°C 1.23A'
+    assert joint_label(rows['joint1']) == 'J1 0.0°'          # MKS: 온도·전류 없음
+    lines = summary_lines(m.rows(10.1))
+    assert lines[0].startswith('관절') and len(lines) == 3
+    assert 'OK' in lines[1] and '-' in lines[1]               # joint1: 온도·전류 '-'
+    stale = {r['name']: r for r in m.rows(20.0)}['joint2']
+    assert joint_label(stale).endswith('(갱신 없음)')

@@ -2,6 +2,8 @@
 
 /dynamic_joint_states(joint_state_broadcaster)를 받아 터미널 표로 보여 주고,
 /diagnostics(diagnostic_msgs)로도 발행한다 (rqt_robot_monitor에서 확인 가능).
+RViz용으로 /gc_arm/status_markers(MarkerArray)를 발행: 각 관절 옆 라벨(각도·온도·전류, 상태별 색)과
+로봇 옆 요약 표. (MKS 관절은 온도·전류를 제공하지 않아 각도만 표시. 전압은 현재 프로토콜로 읽지 않음)
 
   ros2 run gc_arm_monitor gc_arm_monitor
   ros2 run gc_arm_monitor gc_arm_monitor --ros-args -p temp_warn:=60.0 -p display:=false
@@ -12,9 +14,12 @@ import sys
 from control_msgs.msg import DynamicJointState
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 import rclpy
+from rclpy.duration import Duration
 from rclpy.node import Node
+from visualization_msgs.msg import Marker, MarkerArray
 
-from gc_arm_monitor.model import CRIT, format_table, HealthModel, OK, STALE, Thresholds, WARN
+from gc_arm_monitor.model import (CRIT, format_table, HealthModel, joint_label, LEVEL_RGBA, OK, STALE,
+                                  summary_lines, Thresholds, WARN)
 
 _DIAG_LEVEL = {OK: DiagnosticStatus.OK, WARN: DiagnosticStatus.WARN,
                CRIT: DiagnosticStatus.ERROR, STALE: DiagnosticStatus.STALE}
@@ -32,6 +37,11 @@ class MonitorNode(Node):
             stale_s=self.declare_parameter('stale_s', 0.5).value,
         )
         self.display = self.declare_parameter('display', True).value
+        self.markers = self.declare_parameter('markers', True).value
+        self.label_size = self.declare_parameter('label_size', 0.022).value   # [m] 글자 높이
+        self.base_frame = self.declare_parameter('base_frame', 'base_link').value
+        self.marker_pub = self.create_publisher(MarkerArray, '/gc_arm/status_markers', 10)
+        self.create_timer(0.2, self.on_markers)
         self.model = HealthModel(th)
         self.create_subscription(DynamicJointState, '/dynamic_joint_states', self.on_state, 10)
         self.diag_pub = self.create_publisher(DiagnosticArray, '/diagnostics', 10)
@@ -79,6 +89,49 @@ class MonitorNode(Node):
                 st.values.append(KeyValue(key=key, value='-' if val is None else f'{val:.3f}'))
             arr.status.append(st)
         self.diag_pub.publish(arr)
+
+
+    def on_markers(self):
+        if not self.markers:
+            return
+        now = self.now()
+        rows = self.model.rows(now)
+        if not rows:
+            return
+        stamp = self.get_clock().now().to_msg()
+        arr = MarkerArray()
+        for i, r in enumerate(rows):
+            m = Marker()
+            m.header.stamp = stamp
+            # jointN의 자식 링크 linkN 원점 = 관절축 위. 축 방향(z)으로 살짝 띄워 링크와 겹치지 않게
+            m.header.frame_id = 'link' + r['name'][len('joint'):] if r['name'].startswith('joint') else r['name']
+            m.ns = 'joint_labels'
+            m.id = i
+            m.type = Marker.TEXT_VIEW_FACING
+            m.action = Marker.ADD
+            m.pose.position.z = 0.07
+            m.pose.orientation.w = 1.0
+            m.scale.z = self.label_size
+            m.color.r, m.color.g, m.color.b, m.color.a = LEVEL_RGBA[r['level']]
+            m.text = joint_label(r)
+            m.lifetime = Duration(seconds=1.0).to_msg()
+            arr.markers.append(m)
+        s = Marker()
+        s.header.stamp = stamp
+        s.header.frame_id = self.base_frame
+        s.ns = 'summary'
+        s.id = 0
+        s.type = Marker.TEXT_VIEW_FACING
+        s.action = Marker.ADD
+        s.pose.position.y = -0.45
+        s.pose.position.z = 0.6
+        s.pose.orientation.w = 1.0
+        s.scale.z = self.label_size
+        s.color.r, s.color.g, s.color.b, s.color.a = LEVEL_RGBA[self.model.worst_level(now)]
+        s.text = '\n'.join(summary_lines(rows))
+        s.lifetime = Duration(seconds=1.0).to_msg()
+        arr.markers.append(s)
+        self.marker_pub.publish(arr)
 
 
 def main(args=None):
