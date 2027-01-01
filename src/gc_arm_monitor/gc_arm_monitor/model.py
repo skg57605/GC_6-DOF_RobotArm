@@ -99,37 +99,45 @@ LEVEL_RGBA = {OK: (0.3, 0.95, 0.4, 1.0), WARN: (1.0, 0.8, 0.1, 1.0),
               CRIT: (1.0, 0.25, 0.2, 1.0), STALE: (0.8, 0.4, 0.9, 1.0)}
 
 
+# RViz 텍스트 마커: 공백과 ASCII 밖 문자(°, 한글 등)에서 글자 간격이 크게 벌어지거나 글자가 사라짐(실기 확인)
+# → RViz용 문자열은 공백 없는 ASCII로만 만든다 (구분자 '=' ',').
+_ASCII_REASON = {'온도': 'temp', '전류': 'cur', '갱신 없음': 'stale'}
+
+
+def _ascii(text: str) -> str:
+    for k, v in _ASCII_REASON.items():
+        text = text.replace(k, v)
+    return text.replace('°C', 'C').encode('ascii', 'replace').decode().replace('?', '')
+
+
 def joint_label(row: dict) -> str:
-    """RViz 관절 옆 라벨: 'J2 90.0° | 35°C 1.20A'  (없는 값은 생략)"""
+    """RViz 관절 옆 라벨 (공백 없는 ASCII): 'J2=90.0deg,41C,1.23A'  (없는 값은 생략)"""
     name = row['name']
-    short = 'J' + name[len('joint'):] if name.startswith('joint') else name
-    parts = [short]
+    head = 'J' + name[len('joint'):] if name.startswith('joint') else name
+    parts = []
     if row.get('position_deg') is not None:
-        parts.append(f"{row['position_deg']:.1f}°")
-    extra = []
+        parts.append(f"{row['position_deg']:.1f}deg")
     temp, cur = row.get('temperature'), row.get('current')
     if temp is not None and not math.isnan(temp):
-        extra.append(f'{temp:.0f}°C')
+        parts.append(f'{temp:.0f}C')
     if cur is not None and not math.isnan(cur):
-        extra.append(f'{cur:.2f}A')
-    text = ' '.join(parts)
-    if extra:
-        text += ' | ' + ' '.join(extra)
+        parts.append(f'{cur:.2f}A')
     if row.get('level') == STALE:
-        text += ' (갱신 없음)'
+        parts.append('STALE')
     elif row.get('reasons'):
-        text += ' ⚠ ' + ', '.join(row['reasons'])
-    return text
+        parts.append('!' + _ascii('/'.join(row['reasons'])).replace(' ', ''))
+    return head + '=' + ','.join(parts)
 
 
 def summary_lines(rows: List[dict]) -> List[str]:
-    """요약 패널 줄: 관절 / 각도 / 온도 / 전류 / 상태"""
-    out = ['관절    각도[°]  온도[°C]  전류[A]  상태']
+    """요약 패널 줄 (공백 없는 ASCII): 'J2=90.0deg,38C,1.20A,OK'"""
+    out = ['joint=deg,C,A,state']
     for r in rows:
-        def f(v, prec, w):
-            return ('-' if v is None or (isinstance(v, float) and math.isnan(v)) else f'{v:.{prec}f}').rjust(w)
-        out.append(f"{r['name']:<7}{f(r.get('position_deg'), 1, 8)}{f(r.get('temperature'), 0, 9)}"
-                   f"{f(r.get('current'), 2, 9)}  {LEVEL_NAMES[r['level']]}")
+        def f(v, prec):
+            return '-' if v is None or (isinstance(v, float) and math.isnan(v)) else f'{v:.{prec}f}'
+        name = 'J' + r['name'][len('joint'):] if r['name'].startswith('joint') else r['name']
+        out.append(f"{name}={f(r.get('position_deg'), 1)}deg,{f(r.get('temperature'), 0)}C,"
+                   f"{f(r.get('current'), 2)}A,{LEVEL_NAMES[r['level']]}")
     return out
 
 

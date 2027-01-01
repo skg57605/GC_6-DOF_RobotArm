@@ -2,7 +2,7 @@
 
 /dynamic_joint_states(joint_state_broadcaster)를 받아 터미널 표로 보여 주고,
 /diagnostics(diagnostic_msgs)로도 발행한다 (rqt_robot_monitor에서 확인 가능).
-RViz용으로 /gc_arm/status_markers(MarkerArray)를 발행: 각 관절 옆 라벨(각도·온도·전류, 상태별 색)과
+RViz용으로 /gc_arm/status_markers(MarkerArray)를 발행 (RViz 글꼴 제약으로 ASCII): 각 관절 옆 라벨(각도·온도·전류, 상태별 색)과
 로봇 옆 요약 표. (MKS 관절은 온도·전류를 제공하지 않아 각도만 표시. 전압은 현재 프로토콜로 읽지 않음)
 
   ros2 run gc_arm_monitor gc_arm_monitor
