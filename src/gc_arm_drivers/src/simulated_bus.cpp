@@ -267,6 +267,11 @@ void SimulatedBus::handle(const CanFrame & f)
       pushMksReply(id, {cmd, 1});
       break;
     case mks::Cmd::PosAbsAxis: {
+        if (!m.position_mode && m.vel_cps != 0.0) {
+          // 실기 동작 재현: 0xF6 회전 중에는 위치 명령을 무시 (상태 0 = 실패)
+          pushMksReply(id, {cmd, 0});
+          break;
+        }
         const uint16_t rpm = bytes::getBe16(&f.data[1]);
         m.position_mode = true;
         m.vmax_cps = rpm * mks::kCountsPerRev / 60.0;

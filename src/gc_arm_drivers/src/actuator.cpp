@@ -203,6 +203,7 @@ void MksActuator::activateFrames(std::vector<CanFrame> & out)
   last_sent_axis_.reset();  // 활성화 후 첫 명령은 반드시 송신
   last_rpm_.reset();
   pos_hold_ = false;
+  hold_armed_ = false;
   hold_axis_.reset();
   hold_cmd_.reset();
 }
@@ -223,22 +224,43 @@ void MksActuator::speedFrame(double v_joint, bool force, std::vector<CanFrame> &
   last_rpm_time_ = now;
 }
 
-void MksActuator::positionHoldFrame(double target, bool force, std::vector<CanFrame> & out)
+void MksActuator::holdStep(double target, bool restart, std::vector<CanFrame> & out)
 {
-  const int32_t axis = static_cast<int32_t>(
-    std::lround(conv::mksRadToCounts(conv::jointToActuator(config_, conv::clampPosition(config_, target)))));
   const auto now = SteadyClock::now();
-  if (!force && pos_hold_ && hold_axis_ && *hold_axis_ == axis && now - hold_axis_time_ < kResendPeriod) {
+  if (restart || !pos_hold_) {
+    // 1단계: 속도 0으로 정지 (0xF6 회전 중에는 0xF5가 무시되므로 먼저 속도 모드를 멈춤)
+    out.push_back(mks::makeSpeed(config_.can_id, 0, config_.mks_acc));
+    pos_hold_ = true;
+    hold_armed_ = false;
+    hold_cmd_ = target;
+    stop_time_ = now;
+    vloop_.stopped();
+    last_rpm_.reset();  // 다음 0xF6은 반드시 송신
     return;
   }
+  if (!hold_armed_ && now - stop_time_ < kStopSettle) {
+    return;
+  }
+  // 안전망: 유지 중인데 오차가 계속 커지면(0xF5가 무시됨 등) 다시 정지부터
+  const double settle = std::max(
+    config_.velocity_deadband, conv::kPi / 30.0 / config_.ratio / config_.velocity_kp);
+  if (hold_armed_ && state_.valid && std::fabs(*hold_cmd_ - state_.position) > 4.0 * settle &&
+    now - hold_axis_time_ > kStopSettle * 4)
+  {
+    holdStep(*hold_cmd_, true, out);
+    return;
+  }
+  const int32_t axis = static_cast<int32_t>(
+    std::lround(conv::mksRadToCounts(conv::jointToActuator(config_, conv::clampPosition(config_, *hold_cmd_)))));
+  if (hold_armed_ && hold_axis_ && *hold_axis_ == axis && now - hold_axis_time_ < kResendPeriod) {
+    return;
+  }
+  // 2단계: 0xF5 위치 유지 (MKS 자체 위치 루프 — 통신이 끊겨도 유지)
   out.push_back(mks::makePosAbsAxis(
       config_.can_id, std::min<uint16_t>(kSettleRpm, config_.mks_max_rpm), config_.mks_acc, axis));
-  pos_hold_ = true;
-  hold_cmd_ = target;
+  hold_armed_ = true;
   hold_axis_ = axis;
   hold_axis_time_ = now;
-  vloop_.stopped();
-  last_rpm_.reset();  // 다음 0xF6은 반드시 송신
 }
 
 void MksActuator::deactivateFrames(std::vector<CanFrame> & out)
@@ -253,7 +275,7 @@ void MksActuator::deactivateFrames(std::vector<CanFrame> & out)
   }
   // 남은 목표로 계속 가지 않고 그 자리에서 MKS 위치 루프로 정지·유지 (통신이 끊겨도 유지됨)
   hold_target_ = state_.position;
-  positionHoldFrame(state_.position, true, out);
+  holdStep(state_.position, true, out);
 }
 
 void MksActuator::holdFrames(std::vector<CanFrame> & out)
@@ -263,8 +285,8 @@ void MksActuator::holdFrames(std::vector<CanFrame> & out)
   }
   out.push_back(mks::makeReadEncoderAddition(config_.can_id));  // 유지 중에도 위치 갱신 (상태 표시용)
   std::lock_guard<std::mutex> lk(mutex_);
-  if (!pos_hold_ && state_.valid) {
-    positionHoldFrame(hold_target_.value_or(state_.position), true, out);
+  if (state_.valid) {
+    holdStep(pos_hold_ && hold_cmd_ ? *hold_cmd_ : hold_target_.value_or(state_.position), false, out);
   }
 }
 
@@ -295,10 +317,11 @@ void MksActuator::commandFrames(double position, double velocity, std::vector<Ca
       want_hold = cmd_still && std::fabs(err) < settle;
     }
     if (want_hold) {
-      positionHoldFrame(pos_hold_ && hold_cmd_ ? *hold_cmd_ : target, false, out);
+      holdStep(pos_hold_ && hold_cmd_ ? *hold_cmd_ : target, false, out);
       return;
     }
     pos_hold_ = false;
+    hold_armed_ = false;
     speedFrame(vloop_.update(config_, target, state_.position, v_ff, SteadyClock::now()), false, out);
     return;
   }

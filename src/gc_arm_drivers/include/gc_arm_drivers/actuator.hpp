@@ -184,7 +184,12 @@ private:
 
   // Velocity 제어 (mutex_ 잡은 상태로 호출)
   void speedFrame(double v_joint, bool force, std::vector<CanFrame> & out);
-  void positionHoldFrame(double target, bool force, std::vector<CanFrame> & out);
+  /// 정지·유지 단계: 진입 시 0xF6 속도 0으로 먼저 정지 → kStopSettle 후 0xF5 위치 유지.
+  /// (실기: 0xF6 회전 중에는 0xF5가 무시됨 → 바로 0xF5만 보내면 마지막 속도로 계속 회전)
+  void holdStep(double target, bool restart, std::vector<CanFrame> & out);
+  static constexpr std::chrono::milliseconds kStopSettle{50};
+  bool hold_armed_{false};        // 0xF5 송신 완료
+  SteadyClock::time_point stop_time_{};
   bool pos_hold_{false};          // 0xF5로 정지·유지 중
   std::optional<int32_t> hold_axis_;
   std::optional<double> hold_cmd_;  // 0xF5 유지에 들어갈 때의 관절 목표 (유지 중에는 고정)
