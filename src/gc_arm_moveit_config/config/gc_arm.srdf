@@ -10,6 +10,8 @@
   disable_collisions: CAD 볼록 껍질 충돌 형상 + 작업대(table)로, 관절 한계 내 무작위 20,000 자세 샘플링하여 산출
     (gc_arm_description/scripts/compute_collision_matrix.py). Adjacent = 인접 링크, Never = 한 번도 접촉 안 함.
     CAD/관절 한계가 바뀌면 재계산할 것. zero/upright/ready 자세는 충돌 없음 확인.
+    작업 자세(above_*/pick_*/reach_front/folded): 위치는 tool0(플랜지) 기준, 바닥(base 밑면) z = 0.
+    IK로 산출, 충돌 메시 최소 거리 13 mm(link4-link6 손목 내부, 항상 같음), 관절 한계에서 15° 이상 여유.
 -->
 <robot name="gc_arm">
   <group name="arm">
@@ -38,6 +40,78 @@
     <joint name="joint3" value="-1.5708"/>
     <joint name="joint4" value="0"/>
     <joint name="joint5" value="-1.3963"/>  <!-- -80°: 한계(±90°) 끝에서 10° 안쪽 -->
+    <joint name="joint6" value="0"/>
+  </group_state>
+  <!-- above_front: 툴 아래, 정면 (0.30, 0, 0.30) m — 집기 전 접근 -->
+  <group_state name="above_front" group="arm">
+    <joint name="joint1" value="0"/>
+    <joint name="joint2" value="1.1257"/>
+    <joint name="joint3" value="-1.494"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="-1.2008"/>
+    <joint name="joint6" value="0"/>
+  </group_state>
+  <!-- pick_front: 툴 아래, 정면 (0.30, 0, 0.12) m — 집기 높이 -->
+  <group_state name="pick_front" group="arm">
+    <joint name="joint1" value="0"/>
+    <joint name="joint2" value="0.6004"/>
+    <joint name="joint3" value="-1.6022"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="-0.569"/>
+    <joint name="joint6" value="0"/>
+  </group_state>
+  <!-- above_left: above_front를 J1 +90° (왼쪽, +y) -->
+  <group_state name="above_left" group="arm">
+    <joint name="joint1" value="1.5708"/>
+    <joint name="joint2" value="1.1257"/>
+    <joint name="joint3" value="-1.494"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="-1.2008"/>
+    <joint name="joint6" value="0"/>
+  </group_state>
+  <!-- pick_left: pick_front를 J1 +90° -->
+  <group_state name="pick_left" group="arm">
+    <joint name="joint1" value="1.5708"/>
+    <joint name="joint2" value="0.6004"/>
+    <joint name="joint3" value="-1.6022"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="-0.569"/>
+    <joint name="joint6" value="0"/>
+  </group_state>
+  <!-- above_right: above_front를 J1 -90° (오른쪽, -y) -->
+  <group_state name="above_right" group="arm">
+    <joint name="joint1" value="-1.5708"/>
+    <joint name="joint2" value="1.1257"/>
+    <joint name="joint3" value="-1.494"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="-1.2008"/>
+    <joint name="joint6" value="0"/>
+  </group_state>
+  <!-- pick_right: pick_front를 J1 -90° -->
+  <group_state name="pick_right" group="arm">
+    <joint name="joint1" value="-1.5708"/>
+    <joint name="joint2" value="0.6004"/>
+    <joint name="joint3" value="-1.6022"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="-0.569"/>
+    <joint name="joint6" value="0"/>
+  </group_state>
+  <!-- reach_front: 툴 정면 수평, (0.40, 0, 0.40) m — 앞으로 뻗기 -->
+  <group_state name="reach_front" group="arm">
+    <joint name="joint1" value="0"/>
+    <joint name="joint2" value="0.9861"/>
+    <joint name="joint3" value="-1.0978"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="0.1117"/>
+    <joint name="joint6" value="0"/>
+  </group_state>
+  <!-- folded: 접은 자세 (툴 아래, 몸쪽) — 대기·운반 -->
+  <group_state name="folded" group="arm">
+    <joint name="joint1" value="0"/>
+    <joint name="joint2" value="1.5708"/>
+    <joint name="joint3" value="-2.0944"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="-1.0472"/>
     <joint name="joint6" value="0"/>
   </group_state>
 
