@@ -98,11 +98,12 @@ class MonitorNode(Node):
         rows = self.model.rows(now)
         if not rows:
             return
-        stamp = self.get_clock().now().to_msg()
+        # stamp = 0: RViz가 '가장 최근 TF'로 변환. 현재 시각을 넣으면 TF(robot_state_publisher)보다 앞서
+        # 'extrapolation into the future'로 마커가 한 주기씩 실패 → Error/OK 반복·깜빡임 (실기 확인)
         arr = MarkerArray()
         for i, r in enumerate(rows):
             m = Marker()
-            m.header.stamp = stamp
+            m.frame_locked = True  # 링크가 움직이면 라벨도 따라감
             # jointN의 자식 링크 linkN 원점 = 관절축 위. 축 방향(z)으로 살짝 띄워 링크와 겹치지 않게
             m.header.frame_id = 'link' + r['name'][len('joint'):] if r['name'].startswith('joint') else r['name']
             m.ns = 'joint_labels'
@@ -117,7 +118,6 @@ class MonitorNode(Node):
             m.lifetime = Duration(seconds=1.0).to_msg()
             arr.markers.append(m)
         s = Marker()
-        s.header.stamp = stamp
         s.header.frame_id = self.base_frame
         s.ns = 'summary'
         s.id = 0
