@@ -72,8 +72,8 @@ joints:
     ratio: 2.3157894736842106  # 44/19
     direction: 1               # TODO 44/19 구동 방식으로 재확인 (기어 1단이면 반대일 수 있음): 모터 + = 상완 상승 = URDF +q2
     offset_deg: 90.0           # 실측: upright(상완 수직, q2=90°)에서 AK 원점 설정(모터 0°)
-    lower_deg: -120.0
-    upper_deg: 120.0
+    lower_deg: -10.0      # CAD 접촉(팔 편 상태) -23.3 / 203.3 → 여유 13°. 90 = 수직
+    upper_deg: 190.0
     max_velocity_deg_s: 60.0
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
     effort_nm: 23.0            # AK45-36 약 10 Nm × 44/19
@@ -93,7 +93,7 @@ joints:
     ratio: 1.0
     direction: 1               # TODO 직결 구조로 재확인: 모터 + = 전완 상승 = URDF +q3
     offset_deg: 0.0            # 실측: upright(전완-상완 일직선, q3=0)에서 AK 원점 설정(모터 0°)
-    lower_deg: -135.0
+    lower_deg: -135.0      # CAD 접촉(상완-전완) ±146.5 → 여유 11.5°
     upper_deg: 135.0
     max_velocity_deg_s: 60.0
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
@@ -134,8 +134,8 @@ joints:
     ratio: 2.5714285714285716  # 18/7
     direction: 1               # 확인: 모터 각도 + = 전완 수평 시 link5 상승 = URDF +q5 (조립 후 RViz 대조)
     offset_deg: 0.0            # 실측: upright(L5-L4 일직선)에서 AK 원점 설정(모터 0°)
-    lower_deg: -120.0
-    upper_deg: 120.0
+    lower_deg: -90.0      # CAD 접촉(link4-link5) ±99.5 → 여유 9.5° (기존 ±120은 기구 한계 초과 → J5 축 손상)
+    upper_deg: 90.0
     max_velocity_deg_s: 90.0
     command_lookahead_s: 0.0     # 추종 지연 보정 [s] (sweep --lookahead로 시험 후 설정)
     effort_nm: 5.0
