@@ -14,7 +14,7 @@ setup(
     zip_safe=True,
     maintainer='skg57605',
     maintainer_email='todo@example.com',
-    description='Keyboard and gamepad jogging for the GC 6-DOF arm via MoveIt Servo.',
+    description='Keyboard and gamepad jogging and demo motions for the GC 6-DOF arm (MoveIt).',
     license='Apache-2.0',
     tests_require=['pytest'],
     entry_points={
@@ -22,6 +22,7 @@ setup(
             'keyboard_jog = gc_arm_teleop.keyboard_jog:main',
             'joy_jog = gc_arm_teleop.joy_jog:main',
             'wiggle = gc_arm_teleop.wiggle:main',
+            'demo_motion = gc_arm_teleop.demo_motion:main',
         ],
     },
 )

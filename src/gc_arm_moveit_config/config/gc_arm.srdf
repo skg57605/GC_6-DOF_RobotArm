@@ -105,7 +105,17 @@
     <joint name="joint5" value="0.1117"/>
     <joint name="joint6" value="0"/>
   </group_state>
-  <!-- folded: 접은 자세 (툴 아래, 몸쪽) — 대기·운반 -->
+    <!-- demo_center: 툴 아래, 정면 (0.30, 0, 0.20) m — demo_motion 시작 자세 (손목 J5 -47°로 가동범위 중앙:
+       pivot 기울기 25°, circle 반지름 10 cm까지 관절 한계 안) -->
+  <group_state name="demo_center" group="arm">
+    <joint name="joint1" value="0"/>
+    <joint name="joint2" value="0.8819"/>
+    <joint name="joint3" value="-1.6374"/>
+    <joint name="joint4" value="0"/>
+    <joint name="joint5" value="-0.8154"/>
+    <joint name="joint6" value="0"/>
+  </group_state>
+<!-- folded: 접은 자세 (툴 아래, 몸쪽) — 대기·운반 -->
   <group_state name="folded" group="arm">
     <joint name="joint1" value="0"/>
     <joint name="joint2" value="1.5708"/>
