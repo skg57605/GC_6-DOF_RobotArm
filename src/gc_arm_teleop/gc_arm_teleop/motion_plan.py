@@ -159,3 +159,61 @@ def peak_joint_velocity(positions: Sequence[Sequence[float]], times: Sequence[fl
         if dt > 0:
             peak = max(peak, max(abs(a - b) / dt for a, b in zip(positions[i], positions[i - 1])))
     return peak
+
+
+# ---------------------------------------------------------------- 자세 지정 (move_to)
+def rpy_to_mat(roll: float, pitch: float, yaw: float) -> Mat:
+    """고정축 X→Y→Z 회전 (ROS RPY 관례) = Rz(yaw)·Ry(pitch)·Rx(roll) [rad]"""
+    return _matmul(axis_angle((0.0, 0.0, 1.0), yaw),
+                   _matmul(axis_angle((0.0, 1.0, 0.0), pitch), axis_angle((1.0, 0.0, 0.0), roll)))
+
+
+def mat_to_rpy(R: Mat) -> Tuple[float, float, float]:
+    """rpy_to_mat의 역 [rad]. pitch = ±90°(짐벌락)에서는 roll = 0으로 둠"""
+    sp = -R[2][0]
+    if abs(sp) >= 1.0 - 1e-9:
+        pitch = math.copysign(math.pi / 2, sp)
+        return (0.0, pitch, math.atan2(-R[0][1], R[1][1]))
+    return (math.atan2(R[2][1], R[2][2]), math.asin(sp), math.atan2(R[1][0], R[0][0]))
+
+
+def down_mat(yaw: float = 0.0) -> Mat:
+    """툴 z축이 바닥(-Z)을 향하고 툴 x축이 수평 방향 yaw [rad]인 자세 (yaw 0 = 툴 x가 +X)"""
+    c, s = math.cos(yaw), math.sin(yaw)
+    # 열: x = (c, s, 0), y = z × x = (s, -c, 0), z = (0, 0, -1)
+    return [[c, s, 0.0], [s, -c, 0.0], [0.0, 0.0, -1.0]]
+
+
+def rotation_angle(A: Mat, B: Mat) -> float:
+    """두 자세 사이 회전각 [rad]"""
+    tr = sum(A[k][i] * B[k][i] for i in range(3) for k in range(3))  # trace(Aᵀ·B)
+    return math.acos(max(-1.0, min(1.0, (tr - 1.0) / 2.0)))
+
+
+def format_pose(p: Pose) -> str:
+    (x, y, z), R = p
+    r, pi, yw = (math.degrees(a) for a in mat_to_rpy(R))
+    return (f'x {x * 1000:8.1f}  y {y * 1000:8.1f}  z {z * 1000:8.1f} mm   '
+            f'roll {r:7.1f}  pitch {pi:7.1f}  yaw {yw:7.1f} deg')
+
+
+def resolve_target(current: Pose, xyz: Vec, rel: bool = False, tool: bool = False,
+                   down_yaw_deg=None, rpy_deg=None) -> Pose:
+    """move_to 목표 자세. xyz [m]: 절대 좌표, 또는 rel이면 이동량(tool이면 툴 축 기준).
+    자세: down_yaw_deg(툴 아래) > rpy_deg > 현재 유지"""
+    p0, R0 = current
+    if rel:
+        if tool:
+            d = _add(_add(_mul(_col(R0, 0), xyz[0]), _mul(_col(R0, 1), xyz[1])), _mul(_col(R0, 2), xyz[2]))
+        else:
+            d = tuple(xyz)
+        pos = _add(p0, d)
+    else:
+        pos = tuple(xyz)
+    if down_yaw_deg is not None:
+        R = down_mat(math.radians(down_yaw_deg))
+    elif rpy_deg is not None:
+        R = rpy_to_mat(*(math.radians(a) for a in rpy_deg))
+    else:
+        R = R0
+    return (pos, R)

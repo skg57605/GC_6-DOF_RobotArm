@@ -11,8 +11,8 @@ def test_cartesian_keys_scale_with_speed():
 
 def test_mode_frame_speed_and_stop():
     s = JogState()
-    assert handle_key(s, 't').frame == 'tool0'
-    assert handle_key(s, 'w').frame == 'tool0'
+    assert handle_key(s, 't').frame == 'tcp'
+    assert handle_key(s, 'w').frame == 'tcp'
     for _ in range(20):
         handle_key(s, ']')
     assert s.speed == 1.0

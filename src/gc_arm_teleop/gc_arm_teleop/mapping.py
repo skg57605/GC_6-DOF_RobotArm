@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 JOINT_NAMES = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6']
-FRAMES = ['base_link', 'tool0']
+FRAMES = ['base_link', 'tcp']
 
 # 직교 조그 키: 키 → (축 인덱스 0~5 = x y z roll pitch yaw, 부호)
 CARTESIAN_KEYS: Dict[str, Tuple[int, float]] = {
@@ -23,7 +23,7 @@ HELP = """\
 GC 6축 로봇팔 키보드 조그  (MoveIt Servo)
 ----------------------------------------------------------------
  모드 전환: m  (직교 ↔ 관절)      정지: 스페이스      종료: Ctrl+C
- 속도 배율: [ 감소  ] 증가        직교 기준 좌표: t (base_link ↔ tool0)
+ 속도 배율: [ 감소  ] 증가        직교 기준 좌표: t (base_link ↔ tcp)
 
  [직교 모드]  이동  w/s: ±X   a/d: ±Y   q/e: ±Z
               회전  u/o: ±Roll  i/k: ±Pitch  j/l: ±Yaw

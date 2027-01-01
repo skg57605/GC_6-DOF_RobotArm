@@ -59,3 +59,38 @@ def test_retime_respects_velocity_and_ends_at_rest():
 def test_retime_handles_duplicate_points():
     times, _ = mp.retime([[0.0], [0.0], [0.1]], [1.0], 1.0)
     assert all(b > a for a, b in zip(times, times[1:]))
+
+
+def test_rpy_roundtrip_and_down():
+    for rpy in [(0.1, -0.4, 2.0), (math.pi, 0.0, 0.0), (0.3, 1.2, -2.5)]:
+        r2 = mp.mat_to_rpy(mp.rpy_to_mat(*rpy))
+        R1, R2 = mp.rpy_to_mat(*rpy), mp.rpy_to_mat(*r2)
+        assert mp.rotation_angle(R1, R2) < 1e-6  # acos 정밀도 한계
+    # 툴 아래 = roll 180°
+    assert mp.rotation_angle(mp.down_mat(0.0), mp.rpy_to_mat(math.pi, 0.0, 0.0)) < 1e-9
+    assert mp.down_mat(0.0) == [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]
+    D = mp.down_mat(math.radians(30))
+    assert abs(mp._col(D, 0)[1] - 0.5) < 1e-12 and mp._col(D, 2) == (0.0, 0.0, -1.0)
+
+
+def test_format_pose():
+    s = mp.format_pose(((0.3, 0.0, 0.2), mp.down_mat(0.0)))
+    assert 'x    300.0' in s and 'roll   180.0' in s
+
+
+def test_resolve_target():
+    cur = ((0.3, 0.0, 0.2), mp.down_mat(0.0))
+    # 절대, 자세 유지
+    p, R = mp.resolve_target(cur, (0.25, 0.1, 0.3))
+    assert p == (0.25, 0.1, 0.3) and R == cur[1]
+    # 상대 (base)
+    p, _ = mp.resolve_target(cur, (0.0, 0.0, -0.05), rel=True)
+    assert abs(p[2] - 0.15) < 1e-12
+    # 상대 (툴 축): 툴 z = 아래 → 툴 +z 3 cm = 높이 -3 cm
+    p, _ = mp.resolve_target(cur, (0.0, 0.0, 0.03), rel=True, tool=True)
+    assert abs(p[2] - 0.17) < 1e-12 and abs(p[0] - 0.3) < 1e-12
+    # 자세 지정
+    _, R = mp.resolve_target(cur, (0.3, 0, 0.2), rpy_deg=(0.0, 0.0, 0.0))
+    assert mp.rotation_angle(R, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) < 1e-9
+    _, R = mp.resolve_target(cur, (0.3, 0, 0.2), down_yaw_deg=90.0)
+    assert abs(mp._col(R, 0)[1] - 1.0) < 1e-12

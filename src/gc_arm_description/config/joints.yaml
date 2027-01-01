@@ -43,6 +43,8 @@ geometry:                      # Standard DH [m]
   a2: 0.220                    # CAD: J2 축 ~ J3 축 220.0 mm
   d4: 0.220                    # CAD: J3 축 ~ J5 축 220.0 mm
   d6: 0.060                    # CAD: J5 축 ~ 플랜지(엔드이펙터) 면 60.0 mm  → 영점 리치 500 mm
+  tcp_z: 0.050                 # 툴 중심점(TCP) = 플랜지 면에서 툴 z축 방향 거리. 그리퍼/팁을 바꾸면 수정
+                               # (MoveIt 그룹 끝 = tcp: 좌표 이동·직교 조그·RViz 마커 모두 이 점 기준)
 
 joints:
   joint1:                      # 베이스 회전 — SERVO57D 직결

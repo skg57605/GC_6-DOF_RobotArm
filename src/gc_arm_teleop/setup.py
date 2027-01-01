@@ -23,6 +23,7 @@ setup(
             'joy_jog = gc_arm_teleop.joy_jog:main',
             'wiggle = gc_arm_teleop.wiggle:main',
             'demo_motion = gc_arm_teleop.demo_motion:main',
+            'move_to = gc_arm_teleop.move_to:main',
         ],
     },
 )

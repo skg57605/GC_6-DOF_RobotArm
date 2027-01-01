@@ -10,12 +10,13 @@
   disable_collisions: CAD 볼록 껍질 충돌 형상 + 작업대(table)로, 관절 한계 내 무작위 20,000 자세 샘플링하여 산출
     (gc_arm_description/scripts/compute_collision_matrix.py). Adjacent = 인접 링크, Never = 한 번도 접촉 안 함.
     CAD/관절 한계가 바뀌면 재계산할 것. zero/upright/ready 자세는 충돌 없음 확인.
-    작업 자세(above_*/pick_*/reach_front/folded): 위치는 tool0(플랜지) 기준, 바닥(base 밑면) z = 0.
+    작업 자세(above_*/pick_*/reach_front/folded): 주석의 위치는 tool0(플랜지) 기준, 바닥(base 밑면) z = 0.
+    (그룹 끝은 tcp = tool0 + tcp_z: 툴 아래 자세에서 TCP는 주석 높이보다 tcp_z만큼 낮음)
     IK로 산출, 충돌 메시 최소 거리 13 mm(link4-link6 손목 내부, 항상 같음), 관절 한계에서 15° 이상 여유.
 -->
 <robot name="gc_arm">
   <group name="arm">
-    <chain base_link="base_link" tip_link="tool0"/>
+    <chain base_link="base_link" tip_link="tcp"/>
   </group>
 
   <group_state name="zero" group="arm">
